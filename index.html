@@ -27,6 +27,17 @@
       <div id="board"></div>
     </div>
 
+    <div class="nav">
+      <button id="nav-first" aria-label="В начало">&laquo;</button>
+      <button id="nav-prev" aria-label="Ход назад">&lsaquo;</button>
+      <button id="nav-next" aria-label="Ход вперёд">&rsaquo;</button>
+      <button id="nav-last" aria-label="К текущей позиции">&raquo;</button>
+    </div>
+    <div id="review-bar" class="row" hidden>
+      <button id="btn-review-analyze">Анализ партии</button>
+      <button id="btn-review-close" class="primary">Закрыть просмотр</button>
+    </div>
+
     <div id="status"></div>
     <div id="comment" hidden></div>
     <div id="error" hidden><span id="error-text"></span> <button id="btn-retry" class="small">Повторить</button></div>
@@ -60,6 +71,7 @@
       <select id="set-comment-model"></select>
     </label>
     <label class="check"><input id="set-evalbar" type="checkbox"> Шкала оценки позиции</label>
+    <label class="check"><input id="set-sound" type="checkbox"> Звук и вибрация</label>
 
     <p id="totals" class="muted"></p>
     <div class="row"><button id="btn-settings-close" class="primary">Готово</button></div>

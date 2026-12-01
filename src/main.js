@@ -8,6 +8,7 @@ import { MODELS, DEFAULT_MODEL, CLAUDE_LEVELS, SF_LEVELS, ENGINE_URL, EVAL_MOVET
 import * as L from './logic.js';
 import { callClaude, ApiError } from './claude.js';
 import { Engine } from './engine.js';
+import { moveFeedback, unlockAudio } from './feedback.js';
 
 const $ = (id) => document.getElementById(id);
 const K = { key: 'chess.apiKey', settings: 'chess.settings', game: 'chess.game', history: 'chess.history', totals: 'chess.totals' };
@@ -16,7 +17,7 @@ const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 
 let apiKey = localStorage.getItem(K.key) || '';
 const settings = {
-  claudeComments: true, sfComments: false, commentModel: DEFAULT_MODEL, evalBar: true,
+  claudeComments: true, sfComments: false, commentModel: DEFAULT_MODEL, evalBar: true, sound: true,
   mode: 'claude', model: DEFAULT_MODEL, claudeLevel: 'normal', sfLevel: 'medium', elo: 1800, color: 'w',
   ...load(K.settings, {}),
 };
@@ -47,43 +48,63 @@ const cg = Chessground($('board'), {
   drawable: { enabled: false },
 });
 
+// Что показано на доске: партия из истории (review) или текущая; viewPly = номер полухода при просмотре
+let viewPly = null;
+let review = null;
+const shown = () => review || game;
+const shownPly = () => viewPly ?? shown().moves.length;
+const displayed = () => L.replay(shown().moves.slice(0, shownPly()));
+
 function render() {
-  if (!game) return;
-  const chess = current();
-  const hist = chess.history({ verbose: true });
-  const last = hist[hist.length - 1];
-  const myTurn = !game.result && !busy && chess.turn() === game.player;
+  const g = shown();
+  if (!g) return;
+  const full = L.replay(g.moves);
+  const hist = full.history({ verbose: true });
+  const ply = shownPly();
+  const chess = ply === g.moves.length ? full : displayed();
+  const last = hist[ply - 1];
+  const live = !review && ply === g.moves.length;
+  const myTurn = live && !g.result && !busy && chess.turn() === g.player;
   cg.set({
-    orientation: L.colorName(game.player),
+    orientation: L.colorName(g.player),
     fen: chess.fen(),
     turnColor: L.colorName(chess.turn()),
     lastMove: last ? [last.from, last.to] : undefined,
     check: chess.inCheck(),
-    movable: { color: L.colorName(game.player), dests: myTurn ? L.destsOf(chess) : new Map() },
+    movable: { color: L.colorName(g.player), dests: myTurn ? L.destsOf(chess) : new Map() },
   });
 
-  $('matchup').textContent = `Вы (${game.player === 'w' ? 'белые' : 'чёрные'}) против ${opponentLabel(game)}`;
-  const t = game.tokens;
-  $('cost').textContent = t.in + t.out ? `${t.in + t.out} ток · $${t.cost.toFixed(4)}` : '';
+  $('matchup').textContent = review
+    ? `Из истории: ${review.title}`
+    : `Вы (${g.player === 'w' ? 'белые' : 'чёрные'}) против ${opponentLabel(g)}`;
+  const t = review ? null : g.tokens;
+  $('cost').textContent = t && t.in + t.out ? `${t.in + t.out} ток · $${t.cost.toFixed(4)}` : '';
 
   const st = $('status');
-  st.classList.toggle('thinking', busy);
-  if (game.result) st.textContent = resultTitle(game) + ': ' + game.result.reason;
-  else if (busy) st.textContent = (game.mode === 'claude' ? 'Claude' : 'Stockfish') + ' думает';
-  else if (chess.turn() === game.player) st.textContent = chess.inCheck() ? 'Ваш ход. Шах!' : 'Ваш ход';
+  st.classList.toggle('thinking', busy && !review);
+  const viewing = ply < g.moves.length ? `Просмотр: ход ${ply} из ${g.moves.length}. ` : '';
+  if (review) st.textContent = viewing + resultTitle(g) + ': ' + g.result.reason;
+  else if (busy) st.textContent = viewing + (g.mode === 'claude' ? 'Claude' : 'Stockfish') + ' думает';
+  else if (viewing) st.textContent = viewing + 'Нажми » чтобы вернуться';
+  else if (g.result) st.textContent = resultTitle(g) + ': ' + g.result.reason;
+  else if (chess.turn() === g.player) st.textContent = chess.inCheck() ? 'Ваш ход. Шах!' : 'Ваш ход';
   else st.textContent = 'Ход соперника';
 
   const c = $('comment');
-  c.hidden = !game.comment;
-  if (game.comment) { c.textContent = game.comment.text; c.classList.toggle('random', !!game.comment.random); }
+  c.hidden = !!review || !g.comment;
+  if (!c.hidden) { c.textContent = g.comment.text; c.classList.toggle('random', !!g.comment.random); }
 
-  $('btn-undo').disabled = !!game.result || L.undoForPlayer(game.moves, game.player).length === game.moves.length;
-  $('btn-resign').disabled = !!game.result || game.moves.length === 0;
-  renderMoves(hist.map((m) => m.san));
+  $('review-bar').hidden = !review;
+  $('btn-review-analyze').hidden = !review || !!review.marks;
+  $('btn-undo').disabled = !!review || !!g.result || L.undoForPlayer(g.moves, g.player).length === g.moves.length;
+  $('btn-resign').disabled = !!review || !!g.result || g.moves.length === 0;
+  $('nav-first').disabled = $('nav-prev').disabled = ply === 0;
+  $('nav-next').disabled = $('nav-last').disabled = ply === g.moves.length;
+  renderMoves(hist.map((m) => m.san), g.marks, ply);
   renderEvalBar();
 }
 
-function renderMoves(sans) {
+function renderMoves(sans, marks, ply) {
   const ol = $('moves');
   ol.innerHTML = '';
   for (let i = 0; i < sans.length; i += 2) {
@@ -92,11 +113,12 @@ function renderMoves(sans) {
     for (const j of [i, i + 1]) {
       const s = document.createElement('span');
       if (j < sans.length) {
-        const mark = game.marks?.[j] || '';
+        const mark = marks?.[j] || '';
         s.textContent = sans[j] + mark;
+        s.dataset.ply = j + 1;
         if (mark === '??') s.className = 'm-blunder';
         if (mark === '?') s.className = 'm-mistake';
-        if (j === sans.length - 1) s.classList.add('last');
+        if (j === ply - 1) s.classList.add('last');
       }
       li.appendChild(s);
     }
@@ -104,12 +126,25 @@ function renderMoves(sans) {
   }
 }
 
+function goPly(p) {
+  const n = shown().moves.length;
+  p = Math.max(0, Math.min(n, p));
+  viewPly = p === n ? null : p;
+  render();
+  updateEval();
+}
+$('moves').onclick = (e) => { if (e.target.dataset.ply) goPly(+e.target.dataset.ply); };
+$('nav-first').onclick = () => goPly(0);
+$('nav-prev').onclick = () => goPly(shownPly() - 1);
+$('nav-next').onclick = () => goPly(shownPly() + 1);
+$('nav-last').onclick = () => goPly(Infinity);
+
 // ---------- шкала оценки ----------
 let barCp = null;
 function renderEvalBar() {
   const bar = $('evalbar');
   if (bar.hidden !== !settings.evalBar) bar.hidden = !settings.evalBar;
-  bar.classList.toggle('flip', game?.player === 'b');
+  bar.classList.toggle('flip', shown()?.player === 'b');
   if (barCp == null) return;
   const pct = 50 + 50 * (2 / (1 + Math.exp(-barCp / 400)) - 1);
   $('evalfill').style.height = pct + '%';
@@ -125,11 +160,11 @@ async function evalWhite(fen) {
 }
 
 async function updateEval() {
-  if (!settings.evalBar || !game) return;
-  const fen = current().fen();
+  if (!settings.evalBar || !shown()) return;
+  const fen = displayed().fen();
   try {
     const v = await evalWhite(fen);
-    if (game && current().fen() === fen) { barCp = v; renderEvalBar(); }
+    if (shown() && displayed().fen() === fen) { barCp = v; renderEvalBar(); }
   } catch { /* шкала не критична */ }
 }
 
@@ -148,12 +183,17 @@ function onUserMove(orig, dest) {
 function applyMove(san) {
   game.moves.push(san);
   token++;
-  game.result = L.gameResult(current());
+  viewPly = null;
+  const chess = current();
+  game.result = L.gameResult(chess);
   persist();
-  render();
-  updateEval();
+  if (!review) {
+    render();
+    updateEval();
+    if (settings.sound) moveFeedback(chess.history({ verbose: true }).at(-1));
+  }
   if (game.result) finish();
-  if (!game.result) maybeAiTurn();
+  else maybeAiTurn();
 }
 
 async function maybeAiTurn() {
@@ -281,6 +321,7 @@ function newGame() {
   };
   token++;
   busy = false;
+  viewPly = null;
   barCp = 0;
   hideError();
   persist();
@@ -297,6 +338,7 @@ function undo() {
   game.comment = null;
   token++;
   busy = false;
+  viewPly = null;
   hideError();
   persist();
   render();
@@ -307,6 +349,7 @@ function resign() {
   if (!game || game.result || !confirm('Сдаться?')) return;
   token++;
   busy = false;
+  viewPly = null;
   game.result = { winner: game.player === 'w' ? 'b' : 'w', reason: 'Вы сдались' };
   persist();
   render();
@@ -328,6 +371,7 @@ function finish() {
       id: game.id, date: game.date, mode: game.mode, opponent: opponentLabel(game),
       group: game.mode === 'claude' ? MODELS[game.model].label : (game.level === 'elo' ? 'По Elo' : SF_LEVELS[game.level].label),
       outcome: outcome(game), reason: game.result.reason, pgn: pgnOf(game), cost: game.tokens.cost,
+      player: game.player, moves: game.moves.slice(), marks: game.marks,
     });
     save(K.history, hist.slice(0, 300));
     game.recorded = true;
@@ -339,41 +383,69 @@ function finish() {
 function showResult() {
   $('result-title').textContent = resultTitle(game);
   $('result-reason').textContent = `${game.result.reason} · ${opponentLabel(game)} · ходов: ${Math.ceil(game.moves.length / 2)}`;
-  $('analysis-status').textContent = game.marks ? analysisSummary() : '';
+  $('analysis-status').textContent = game.marks ? analysisSummary(game.marks) : '';
   $('btn-analyze').hidden = !!game.marks || game.moves.length === 0;
   $('btn-analyze').disabled = false;
   $('dlg-result').showModal();
 }
 
-function analysisSummary() {
-  const b = game.marks.filter((m) => m === '??').length;
-  const m = game.marks.filter((x) => x === '?').length;
+function analysisSummary(marks) {
+  const b = marks.filter((m) => m === '??').length;
+  const m = marks.filter((x) => x === '?').length;
   return `Анализ: зевков (??) ${b}, ошибок (?) ${m}. Отмечены в списке ходов.`;
 }
 
-async function analyze() {
-  const g = game;
-  const btn = $('btn-analyze');
+// g: текущая партия или партия из истории; out: куда писать прогресс
+async function analyze(g, btn, out) {
   btn.disabled = true;
   const c = new Chess();
   const evals = [];
   try {
     for (let i = 0; i <= g.moves.length; i++) {
       if (i > 0) c.move(g.moves[i - 1]);
-      $('analysis-status').textContent = `Stockfish смотрит партию: ${i}/${g.moves.length}`;
+      out.textContent = `Stockfish смотрит партию: ${i}/${g.moves.length}`;
       const s = await engine.evaluate(c.fen(), ANALYSIS_MOVETIME);
       evals.push(L.toWhiteCp(s, c.turn()));
-      if (game !== g) return;
+      if (shown() !== g && game !== g) return;
     }
     g.marks = L.analysisMarks(evals, g.player);
-    persist();
+    if (g === game) persist();
+    const hist = load(K.history, []);
+    const h = hist.find((x) => x.id === g.id);
+    if (h) { h.marks = g.marks; save(K.history, hist); }
     render();
-    $('analysis-status').textContent = analysisSummary();
+    out.textContent = analysisSummary(g.marks);
     btn.hidden = true;
   } catch (e) {
-    $('analysis-status').textContent = 'Анализ не удался: ' + e.message;
+    out.textContent = 'Анализ не удался: ' + e.message;
     btn.disabled = false;
   }
+}
+
+// ---------- просмотр партии из истории ----------
+function openReview(h) {
+  let { moves, player } = h;
+  if (!moves) { // записи до этой версии хранили только PGN
+    const c = new Chess();
+    c.loadPgn(h.pgn);
+    moves = c.history();
+    player = /\[White "Я"\]/.test(h.pgn) ? 'w' : 'b';
+  }
+  const other = player === 'w' ? 'b' : 'w';
+  const winner = h.outcome === 'draw' ? null : h.outcome === 'win' ? player : other;
+  const date = new Date(h.date).toLocaleDateString('ru-RU');
+  review = { id: h.id, moves, player, marks: h.marks || null, result: { winner, reason: h.reason }, title: `${date}, ${h.opponent}` };
+  viewPly = null;
+  $('dlg-history').close();
+  render();
+  updateEval();
+}
+
+function closeReview() {
+  review = null;
+  viewPly = null;
+  render();
+  updateEval();
 }
 
 // ---------- ошибки ----------
@@ -426,6 +498,7 @@ function renderSettings() {
   $('set-claude-comments').checked = settings.claudeComments;
   $('set-sf-comments').checked = settings.sfComments;
   $('set-evalbar').checked = settings.evalBar;
+  $('set-sound').checked = settings.sound;
   fillSelect($('set-comment-model'), MODELS, settings.commentModel);
   $('totals').textContent = `За всё время: ${totals.in} ток. вход, ${totals.out} ток. выход, ≈ $${totals.cost.toFixed(4)}`;
 }
@@ -447,6 +520,7 @@ $('btn-key-del').onclick = () => {
 $('set-claude-comments').onchange = (e) => { settings.claudeComments = e.target.checked; saveSettings(); };
 $('set-sf-comments').onchange = (e) => { settings.sfComments = e.target.checked; saveSettings(); };
 $('set-comment-model').onchange = (e) => { settings.commentModel = e.target.value; saveSettings(); };
+$('set-sound').onchange = (e) => { settings.sound = e.target.checked; saveSettings(); };
 $('set-evalbar').onchange = (e) => { settings.evalBar = e.target.checked; saveSettings(); render(); updateEval(); };
 $('btn-settings-close').onclick = () => {
   $('dlg-settings').close();
@@ -482,17 +556,20 @@ $('btn-new-cancel').onclick = () => $('dlg-new').close();
 $('btn-new-start').onclick = () => { saveSettings(); $('dlg-new').close(); newGame(); };
 
 $('btn-new').onclick = () => {
+  if (review) closeReview();
   if (game && !game.result && game.moves.length && !confirm('Бросить текущую партию? Она не попадёт в статистику.')) return;
   openNewGame();
 };
 $('btn-undo').onclick = undo;
 $('btn-resign').onclick = resign;
 $('btn-retry').onclick = () => { hideError(); maybeAiTurn(); };
-$('btn-analyze').onclick = analyze;
+$('btn-analyze').onclick = () => analyze(game, $('btn-analyze'), $('analysis-status'));
+$('btn-review-analyze').onclick = () => analyze(review, $('btn-review-analyze'), $('status'));
+$('btn-review-close').onclick = closeReview;
 $('btn-copy-pgn').onclick = (e) => copyText(pgnOf(game), e.target);
 $('btn-result-new').onclick = () => { $('dlg-result').close(); openNewGame(); };
 $('btn-result-close').onclick = () => $('dlg-result').close();
-$('status').onclick = () => { if (game?.result) showResult(); };
+$('status').onclick = () => { if (!review && viewPly == null && game?.result) showResult(); };
 
 // ---------- история и статистика ----------
 function renderHistory() {
@@ -517,8 +594,10 @@ function renderHistory() {
     const res = { win: 'Победа', loss: 'Поражение', draw: 'Ничья' }[h.outcome];
     d.innerHTML = `<div>${new Date(h.date).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' })} · ${h.opponent}</div>
       <div><b class="res-${h.outcome}">${res}</b> <span class="muted">(${h.reason}${h.cost ? `, $${h.cost.toFixed(4)}` : ''})</span></div>
-      <div class="row"><button class="small">Скопировать PGN</button></div>`;
-    d.querySelector('button').onclick = (e) => copyText(h.pgn, e.target);
+      <div class="row"><button class="small">Открыть</button><button class="small">Скопировать PGN</button></div>`;
+    const [openBtn, copyBtn] = d.querySelectorAll('button');
+    openBtn.onclick = () => openReview(h);
+    copyBtn.onclick = (e) => copyText(h.pgn, e.target);
     list.appendChild(d);
   }
 }
@@ -526,6 +605,7 @@ $('btn-history').onclick = () => { renderHistory(); $('dlg-history').showModal()
 $('btn-history-close').onclick = () => $('dlg-history').close();
 
 // ---------- старт ----------
+document.addEventListener('pointerdown', unlockAudio, { passive: true });
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
