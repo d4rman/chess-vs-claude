@@ -65,8 +65,8 @@ export class Engine {
     return job;
   }
 
-  // -> {uci:'e2e4', promotion, score:{cp}|{mate}} ; score от стороны, которая ходит
-  search(fen, { skill = 20, elo = null, movetime }) {
+  // -> {uci:'e2e4', score:{cp}|{mate}, pvs:[{score, uci}]} ; оценки от стороны, которая ходит
+  search(fen, { skill = 20, elo = null, movetime, multipv = 1 }) {
     return this.#run(async () => {
       await this.start();
       if (elo) {
@@ -76,6 +76,7 @@ export class Engine {
         this.#post('setoption name UCI_LimitStrength value false');
         this.#post(`setoption name Skill Level value ${skill}`);
       }
+      this.#post(`setoption name MultiPV value ${multipv}`);
       this.#post(`position fen ${fen}`);
       let lines;
       try {
@@ -85,9 +86,14 @@ export class Engine {
         throw e;
       }
       const best = lines[lines.length - 1].split(' ')[1];
-      let score = null;
-      for (const l of lines) score = parseScore(l) || score;
-      return { uci: best === '(none)' ? null : best, score };
+      const pvs = [];
+      for (const l of lines) {
+        const score = parseScore(l);
+        if (!score) continue;
+        const n = +(l.match(/ multipv (\d+)/)?.[1] || 1);
+        pvs[n - 1] = { score, uci: l.match(/ pv (\S+)/)?.[1] || null };
+      }
+      return { uci: best === '(none)' ? null : best, score: pvs[0]?.score || null, pvs: pvs.filter(Boolean) };
     });
   }
 

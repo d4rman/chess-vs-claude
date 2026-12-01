@@ -6,6 +6,7 @@ import { Chessground } from 'chessground';
 import { Chess } from 'chess.js';
 import { MODELS, DEFAULT_MODEL, CLAUDE_LEVELS, SF_LEVELS, ENGINE_URL, EVAL_MOVETIME, ANALYSIS_MOVETIME } from './config.js';
 import * as L from './logic.js';
+import * as R from './review.js';
 import { callClaude, ApiError } from './claude.js';
 import { Engine } from './engine.js';
 import { moveFeedback, unlockAudio } from './feedback.js';
@@ -86,40 +87,105 @@ function render() {
   const viewing = ply < g.moves.length ? `Просмотр: ход ${ply} из ${g.moves.length}. ` : '';
   if (review) st.textContent = viewing + resultTitle(g) + ': ' + g.result.reason;
   else if (busy) st.textContent = viewing + (g.mode === 'claude' ? 'Claude' : 'Stockfish') + ' думает';
-  else if (viewing && !mistakeNote(g, ply)) st.textContent = viewing + 'Нажми » чтобы вернуться';
   else if (g.result) st.textContent = resultTitle(g) + ': ' + g.result.reason;
+  else if (viewing) st.textContent = viewing + 'Нажми » чтобы вернуться';
   else if (chess.turn() === g.player) st.textContent = chess.inCheck() ? 'Ваш ход. Шах!' : 'Ваш ход';
   else st.textContent = 'Ход соперника';
-  if (mistakeNote(g, ply)) st.textContent = viewing + mistakeNote(g, ply);
+  renderReview(g, ply);
 
   const c = $('comment');
   c.hidden = !!review || !g.comment;
   if (!c.hidden) { c.textContent = g.comment.text; c.classList.toggle('random', !!g.comment.random); }
 
   $('review-bar').hidden = !review;
-  $('btn-review-analyze').hidden = !review || !!review.marks;
+  $('btn-review-analyze').hidden = !review || !!review.analysis;
   $('btn-undo').disabled = !!review || !!g.result || L.undoForPlayer(g.moves, g.player).length === g.moves.length;
   $('btn-resign').disabled = !!review || !!g.result || g.moves.length === 0;
   $('btn-hint').disabled = !myTurn;
   $('nav-first').disabled = $('nav-prev').disabled = ply === 0;
   $('nav-next').disabled = $('nav-last').disabled = ply === g.moves.length;
-  renderMoves(hist.map((m) => m.san), g.marks, ply);
+  renderMoves(hist.map((m) => m.san), g.analysis?.cls, ply);
+  if (g.analysis) { barCp = g.analysis.evals[ply]; }
   renderEvalBar();
 }
 
-// Стрелки: зелёная = подсказка или лучший ход вместо ошибки, красная = сыгранный ход-ошибка
+// Стрелки: зелёная = подсказка или лучший ход вместо сыгранного; значок класса на поле хода
 let hint = null; // {fen, orig, dest}
 function shapes(g, ply, fen, live) {
   if (live && hint?.fen === fen) return [{ orig: hint.orig, dest: hint.dest, brush: 'green' }];
-  const best = g.marks?.[ply - 1] && g.best?.[ply - 1];
-  const a = best && L.arrowOf(g.moves, ply - 1, best);
-  return a ? [{ orig: a.orig, dest: a.dest, brush: 'green' }] : [];
+  const a = g.analysis;
+  if (!a || ply === 0) return [];
+  const out = [];
+  const played = L.arrowOf(g.moves, ply - 1, g.moves[ply - 1]);
+  if (played) out.push({ orig: played.dest, customSvg: { html: boardBadge(a.cls[ply - 1]) } });
+  const best = a.best[ply - 1];
+  const arrow = best && !['best', 'great', 'brilliant', 'forced'].includes(a.cls[ply - 1]) && L.arrowOf(g.moves, ply - 1, best);
+  if (arrow) out.push({ orig: arrow.orig, dest: arrow.dest, brush: 'green' });
+  return out;
 }
-function mistakeNote(g, ply) {
-  const mark = g.marks?.[ply - 1];
-  const best = g.best?.[ply - 1];
-  return mark && best ? `${g.moves[ply - 1]}${mark} Лучше было ${best} (зелёная стрелка).` : '';
+
+// Значок в правом верхнем углу клетки (координаты customSvg: 0..100 = одна клетка от левого верхнего угла)
+function boardBadge(c) {
+  const m = R.CLASS_META[c];
+  const fs = m.sym.length > 1 ? 15 : 19;
+  return `<g transform="translate(84 16)"><circle cx="0" cy="0" r="17" fill="${m.color}" stroke="#fff" stroke-width="2.5"/><text x="0" y="0" dy="0.36em" text-anchor="middle" font-size="${fs}" font-weight="800" font-family="-apple-system,Segoe UI,sans-serif" fill="#fff">${m.sym}</text></g>`;
 }
+
+// ---------- разбор партии ----------
+const GOOD = ['brilliant', 'great', 'best', 'excellent', 'good', 'forced'];
+function renderReview(g, ply) {
+  const a = g.analysis;
+  $('review-top').hidden = !a;
+  $('review-summary').hidden = !a;
+  if (!a) return;
+  renderGraph(a.evals, a.cls, ply);
+
+  const card = $('move-card');
+  if (ply === 0) {
+    card.innerHTML = '<div class="mc-line">Начальная позиция. Листай ходы стрелками или тапай по графику.</div>';
+  } else {
+    const c = a.cls[ply - 1];
+    const m = R.CLASS_META[c];
+    const san = g.moves[ply - 1];
+    const who = (ply - 1) % 2 === (g.player === 'w' ? 0 : 1) ? 'Вы' : 'Соперник';
+    const best = a.best[ply - 1];
+    const tail = GOOD.includes(c) ? '' : best ? `<div class="mc-best">Лучше было <b>${best}</b></div>` : '';
+    card.innerHTML = `<div class="mc-line">${R.badgeSvg(c, 26)}<span><b>${who}: ${san}</b> <span style="color:${m.color}">${m.label.toLowerCase()}</span></span><span class="mc-eval">${L.evalText(a.evals[ply])}</span></div>${tail}`;
+  }
+
+  const me = g.player;
+  const op = me === 'w' ? 'b' : 'w';
+  $('acc-me').textContent = a.accuracy[me] ?? '–';
+  $('acc-op').textContent = a.accuracy[op] ?? '–';
+  $('cls-table').innerHTML = R.CLASS_ORDER
+    .filter((c) => a.counts[me][c] || a.counts[op][c] || c !== 'forced')
+    .map((c) => `<tr><td class="n">${a.counts[me][c] || 0}</td><td>${R.badgeSvg(c, 20)} ${R.CLASS_META[c].label}</td><td class="n">${a.counts[op][c] || 0}</td></tr>`)
+    .join('');
+}
+
+function renderGraph(evals, cls, ply) {
+  const n = evals.length - 1;
+  const svg = $('graph');
+  const W = 300;
+  const H = 70;
+  const x = (i) => (n ? (i / n) * W : 0);
+  const y = (cp) => H - (R.winPct(cp) / 100) * H;
+  const pts = evals.map((cp, i) => `${x(i).toFixed(1)},${y(cp).toFixed(1)}`).join(' ');
+  const marks = cls.map((c, i) => (['mistake', 'blunder', 'miss', 'brilliant'].includes(c)
+    ? `<rect x="${(x(i + 1) - 1).toFixed(1)}" y="0" width="2" height="${H}" fill="${R.CLASS_META[c].color}" opacity="0.85"/>` : '')).join('');
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.innerHTML = `<rect width="${W}" height="${H}" fill="#3a3734"/>
+    <polygon points="0,${H} ${pts} ${W},${H}" fill="#e8e6e3"/>
+    <line x1="0" y1="${H / 2}" x2="${W}" y2="${H / 2}" stroke="#888" stroke-width="0.5"/>
+    ${marks}
+    <rect x="${(x(ply) - 1.5).toFixed(1)}" y="0" width="3" height="${H}" fill="#7c5cff"/>`;
+}
+$('graph').onclick = (e) => {
+  const g = shown();
+  if (!g?.analysis) return;
+  const r = $('graph').getBoundingClientRect();
+  goPly(Math.round(((e.clientX - r.left) / r.width) * g.moves.length));
+};
 
 async function showHint() {
   const fen = current().fen();
@@ -141,7 +207,7 @@ async function showHint() {
 }
 $('btn-hint').onclick = showHint;
 
-function renderMoves(sans, marks, ply) {
+function renderMoves(sans, cls, ply) {
   const ol = $('moves');
   ol.innerHTML = '';
   for (let i = 0; i < sans.length; i += 2) {
@@ -150,11 +216,10 @@ function renderMoves(sans, marks, ply) {
     for (const j of [i, i + 1]) {
       const s = document.createElement('span');
       if (j < sans.length) {
-        const mark = marks?.[j] || '';
-        s.textContent = sans[j] + mark;
+        const c = cls?.[j];
+        s.innerHTML = (c && !['good', 'excellent', 'forced'].includes(c) ? R.badgeSvg(c, 16) + ' ' : '') + sans[j];
         s.dataset.ply = j + 1;
-        if (mark === '??') s.className = 'm-blunder';
-        if (mark === '?') s.className = 'm-mistake';
+        if (c && !GOOD.includes(c)) s.style.color = R.CLASS_META[c].color;
         if (j === ply - 1) s.classList.add('last');
       }
       li.appendChild(s);
@@ -170,7 +235,7 @@ function goPly(p) {
   render();
   updateEval();
 }
-$('moves').onclick = (e) => { if (e.target.dataset.ply) goPly(+e.target.dataset.ply); };
+$('moves').onclick = (e) => { const t = e.target.closest('[data-ply]'); if (t) goPly(+t.dataset.ply); };
 $('nav-first').onclick = () => goPly(0);
 $('nav-prev').onclick = () => goPly(shownPly() - 1);
 $('nav-next').onclick = () => goPly(shownPly() + 1);
@@ -197,7 +262,7 @@ async function evalWhite(fen) {
 }
 
 async function updateEval() {
-  if (!settings.evalBar || !shown()) return;
+  if (!settings.evalBar || !shown() || shown().analysis) return; // в разборе оценки уже посчитаны
   const fen = displayed().fen();
   try {
     const v = await evalWhite(fen);
@@ -354,7 +419,6 @@ function newGame() {
     comment: null,
     tokens: { in: 0, out: 0, cost: 0 },
     result: null,
-    marks: null,
   };
   token++;
   busy = false;
@@ -408,7 +472,7 @@ function finish() {
       id: game.id, date: game.date, mode: game.mode, opponent: opponentLabel(game),
       group: game.mode === 'claude' ? MODELS[game.model].label : (game.level === 'elo' ? 'По Elo' : SF_LEVELS[game.level].label),
       outcome: outcome(game), reason: game.result.reason, pgn: pgnOf(game), cost: game.tokens.cost,
-      player: game.player, moves: game.moves.slice(), marks: game.marks, best: game.best,
+      player: game.player, moves: game.moves.slice(), analysis: game.analysis || null,
     });
     save(K.history, hist.slice(0, 300));
     game.recorded = true;
@@ -420,46 +484,48 @@ function finish() {
 function showResult() {
   $('result-title').textContent = resultTitle(game);
   $('result-reason').textContent = `${game.result.reason} · ${opponentLabel(game)} · ходов: ${Math.ceil(game.moves.length / 2)}${game.hints ? ` · подсказок: ${game.hints}` : ''}`;
-  $('analysis-status').textContent = game.marks ? analysisSummary(game.marks) : '';
-  $('btn-analyze').hidden = !!game.marks || game.moves.length === 0;
+  $('analysis-status').textContent = game.analysis ? accText(game) : '';
+  $('btn-analyze').textContent = game.analysis ? 'Открыть разбор' : 'Разбор партии';
+  $('btn-analyze').hidden = game.moves.length === 0;
   $('btn-analyze').disabled = false;
   $('dlg-result').showModal();
 }
 
-function analysisSummary(marks) {
-  const b = marks.filter((m) => m === '??').length;
-  const m = marks.filter((x) => x === '?').length;
-  return `Анализ: зевков (??) ${b}, ошибок (?) ${m}. Тапни по отмеченному ходу, чтобы увидеть, как было лучше.`;
-}
+const accText = (g) => 'Точность: вы ' + (g.analysis.accuracy[g.player] ?? '–') + '%, соперник ' + (g.analysis.accuracy[g.player === 'w' ? 'b' : 'w'] ?? '–') + '%';
 
 // g: текущая партия или партия из истории; out: куда писать прогресс
 async function analyze(g, btn, out) {
+  if (g.analysis) return openAnalysis();
   btn.disabled = true;
   const c = new Chess();
-  const evals = [];
-  const bests = [];
+  const positions = [];
   try {
     for (let i = 0; i <= g.moves.length; i++) {
       if (i > 0) c.move(g.moves[i - 1]);
-      out.textContent = `Stockfish смотрит партию: ${i}/${g.moves.length}`;
-      const r = await engine.search(c.fen(), { skill: 20, movetime: ANALYSIS_MOVETIME });
-      evals.push(L.toWhiteCp(r.score, c.turn()));
-      bests.push(L.sanFromUci(c.fen(), r.uci));
+      out.textContent = 'Stockfish разбирает партию: ' + i + ' из ' + g.moves.length;
+      const r = await engine.search(c.fen(), { skill: 20, movetime: ANALYSIS_MOVETIME, multipv: 2 });
+      positions.push({ score: r.pvs[0]?.score || r.score, uci: r.uci, second: r.pvs[1]?.score || null });
       if (shown() !== g && game !== g) return;
     }
-    g.marks = L.analysisMarks(evals, g.player);
-    g.best = g.marks.map((m, i) => (m ? bests[i] : ''));
+    g.analysis = R.buildReview(g.moves, positions);
     if (g === game) persist();
     const hist = load(K.history, []);
     const h = hist.find((x) => x.id === g.id);
-    if (h) { h.marks = g.marks; h.best = g.best; save(K.history, hist); }
-    render();
-    out.textContent = analysisSummary(g.marks);
-    btn.hidden = true;
+    if (h) { h.analysis = g.analysis; save(K.history, hist); }
+    out.textContent = accText(g);
+    btn.disabled = false;
+    btn.textContent = 'Открыть разбор';
+    openAnalysis();
   } catch (e) {
-    out.textContent = 'Анализ не удался: ' + e.message;
+    out.textContent = 'Разбор не удался: ' + e.message;
     btn.disabled = false;
   }
+}
+
+function openAnalysis() {
+  $('dlg-result').close();
+  goPly(1);
+  $('review-top').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 
 // ---------- просмотр партии из истории ----------
@@ -474,7 +540,7 @@ function openReview(h) {
   const other = player === 'w' ? 'b' : 'w';
   const winner = h.outcome === 'draw' ? null : h.outcome === 'win' ? player : other;
   const date = new Date(h.date).toLocaleDateString('ru-RU');
-  review = { id: h.id, moves, player, marks: h.marks || null, best: h.best || null, result: { winner, reason: h.reason }, title: `${date}, ${h.opponent}` };
+  review = { id: h.id, moves, player, analysis: h.analysis || null, result: { winner, reason: h.reason }, title: `${date}, ${h.opponent}` };
   viewPly = null;
   $('dlg-history').close();
   render();

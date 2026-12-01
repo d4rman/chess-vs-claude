@@ -123,3 +123,18 @@ td.n { text-align: right; font-variant-numeric: tabular-nums; }
 #moves span[data-ply] { cursor: pointer; }
 .haptic { position: absolute; left: -9999px; opacity: 0; pointer-events: none; }
 .nav button.hint { font-size: 15px; }
+#review-top { padding: 8px 10px 0; }
+#review-top[hidden], #review-summary[hidden] { display: none; }
+#graph { display: block; width: 100%; height: 70px; border-radius: 8px; cursor: pointer; touch-action: manipulation; }
+#move-card { margin-top: 8px; padding: 10px 12px; background: var(--panel); border-radius: 12px; font-size: 15px; }
+.mc-line { display: flex; align-items: center; gap: 8px; }
+.mc-line svg { flex: none; }
+.mc-eval { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--muted); }
+.mc-best { margin: 6px 0 0 34px; color: #9fd27a; }
+#review-summary { margin: 4px 12px 8px; padding: 12px; background: var(--panel); border-radius: 12px; }
+.acc { display: grid; grid-template-columns: 1fr 1fr; text-align: center; margin-bottom: 8px; }
+.acc-val { font-size: 32px; font-weight: 700; font-variant-numeric: tabular-nums; }
+#cls-table td { padding: 5px 4px; }
+#cls-table td:nth-child(2) { display: flex; align-items: center; gap: 8px; }
+#cls-table td.n { text-align: center; width: 3em; font-weight: 600; }
+#moves span svg { vertical-align: -3px; }

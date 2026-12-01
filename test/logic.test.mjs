@@ -85,9 +85,6 @@ test('оценка: перевод в позицию белых и метки а
   assert.equal(L.evalText(-130), '-1.3');
   assert.deepEqual(L.parseScore('info depth 12 seldepth 15 multipv 1 score cp -34 nodes 1'), { cp: -34 });
   assert.deepEqual(L.parseScore('info depth 5 score mate 3 pv e2e4'), { mate: 3 });
-  // ходы белых: 20 -> -250 (зевок ??), -260 -> -380 (ошибка ?); ходы чёрных не размечаются
-  assert.deepEqual(L.analysisMarks([20, -250, -260, -380, -380], 'w'), ['??', '', '?', '']);
-  assert.deepEqual(L.analysisMarks([20, 40, 300], 'b'), ['', '??']);
 });
 
 test('промпт содержит FEN, ходы, цвет и список легальных', () => {
@@ -110,11 +107,78 @@ test('стоимость и PGN', () => {
   new Chess().loadPgn(pgn); // не кидает
 });
 
-test('лучший ход: UCI -> SAN и стрелка', () => {
-  const fen = new Chess().fen();
-  assert.equal(L.sanFromUci(fen, 'g1f3'), 'Nf3');
-  assert.equal(L.sanFromUci(fen, 'e2e5'), null);
-  assert.equal(L.sanFromUci(new Chess('8/P7/8/8/8/7k/8/4K3 w - - 0 1').fen(), 'a7a8q'), 'a8=Q');
+test('стрелка хода', () => {
   assert.deepEqual(L.arrowOf(['e4', 'e5'], 2, 'Nf3'), { orig: 'g1', dest: 'f3' });
   assert.equal(L.arrowOf(['e4'], 1, 'Nf3'), null);
+});
+
+import * as R from '../src/review.js';
+
+test('разбор: формулы шанса и точности', () => {
+  assert.equal(R.winPct(0), 50);
+  assert.ok(R.winPct(300) > 75 && R.winPct(-300) < 25);
+  assert.ok(R.moveAccuracy(50, 50) > 99.9);
+  assert.ok(R.moveAccuracy(60, 20) < 20);
+  assert.equal(R.relCp({ mate: 0 }), -10000);
+  assert.equal(R.relCp({ mate: -2 }), -9998);
+});
+
+test('разбор: жертва фигуры', () => {
+  const sac = (moves) => {
+    const c = L.replay(moves.slice(0, -1));
+    const m = c.move(moves.at(-1));
+    return R.isSacrifice(c, m);
+  };
+  assert.equal(sac(['e4', 'e5', 'Bc4', 'Nc6', 'Bxf7+']), true); // слон под королём, не защищён
+  assert.equal(sac(['e4', 'd5', 'exd5']), false); // пешка
+  assert.equal(sac(['Nf3']), false); // никто не бьёт
+  assert.equal(sac(['e4', 'e5', 'Nf3', 'd6', 'd4', 'Bg4', 'dxe5', 'Bxf3']), false); // размен
+});
+
+test('разбор: классы ходов, лучший ход и точность', () => {
+  const moves = ['e4', 'e5', 'Qh5', 'Nc6', 'Bc4', 'Nf6', 'Qxf7#'];
+  const s = (cp, uci, cp2) => ({ score: { cp }, uci, second: { cp: cp2 } });
+  const positions = [
+    s(30, 'e2e4', 25),
+    s(-30, 'e7e5', -35),
+    s(30, 'g1f3', 25), // Qh5 не лучший, но почти не теряет
+    s(-20, 'b8c6', -30),
+    s(40, 'f1c4', -200), // единственный хороший ход -> «отличный»
+    s(-50, 'd8e7', -60), // Nf6 зевает мат
+    { score: { mate: 1 }, uci: 'h5f7', second: { cp: 300 } },
+    { score: { mate: 0 }, uci: null, second: null },
+  ];
+  const r = R.buildReview(moves, positions);
+  assert.deepEqual(r.cls, ['best', 'best', 'excellent', 'best', 'great', 'blunder', 'best']);
+  assert.equal(r.best[5], 'Qe7');
+  assert.equal(r.best[0], null);
+  assert.equal(r.counts.b.blunder, 1);
+  assert.ok(r.accuracy.w > 95);
+  assert.ok(r.accuracy.b < r.accuracy.w);
+  assert.equal(r.evals[7], 10000); // мат за белых
+});
+
+test('разбор: упущение после ошибки соперника и вынужденный ход', () => {
+  const moves = ['e4', 'f5', 'exf5', 'g5', 'Qh5#'];
+  const s = (cp, uci) => ({ score: { cp }, uci, second: { cp: cp - 10 } });
+  const positions = [s(30, 'e2e4'), s(-30, 'e7e5'), s(150, 'e4f5'), s(-160, 'd7d5'), { score: { mate: 1 }, uci: 'd1h5', second: { cp: 500 } }, { score: { mate: 0 }, uci: null, second: null }];
+  // f5 = ошибка (-30 -> -150 для чёрных), exf5 лучший
+  const r = R.buildReview(moves, positions);
+  assert.equal(r.cls[1], 'mistake');
+  assert.equal(r.cls[2], 'best');
+  // после 1.e4 f5 2.Qh5+ у чёрных единственный ход g6
+  const forced = R.buildReview(['e4', 'f5', 'Qh5+', 'g6'], [s(30, 'e2e4'), s(-30, 'e7e5'), s(150, 'd1h5'), s(-150, 'g7g6'), s(140, 'h5g6')]);
+  assert.equal(forced.cls[3], 'forced');
+  assert.ok(R.badgeSvg('blunder').includes('??'));
+});
+
+test('разбор: ход под мат = зевок, даже в плохой позиции', () => {
+  const s = (cp, uci) => ({ score: { cp }, uci, second: { cp: cp - 50 } });
+  // белые уже проигрывают (-600), но Kf2?? пропускает мат в 1
+  const r = R.buildReview(['e4', 'e5'], [s(30, 'e2e4'), s(-30, 'e7e5'), s(0, 'g1f3')]);
+  assert.equal(r.cls[0], 'best');
+  const r2 = R.buildReview(['f3', 'e5'], [s(-600, 'e2e4'), { score: { mate: 1 }, uci: 'd8h4', second: null }, s(0, 'x')]);
+  assert.equal(r2.cls[0], 'blunder');
+  const r3 = R.buildReview(['e4', 'a6'], [s(30, 'e2e4'), { score: { mate: 1 }, uci: 'e7e5', second: { cp: 0 } }, s(40, 'x')]);
+  assert.equal(r3.cls[1], 'miss'); // был мат, сыграл другое
 });

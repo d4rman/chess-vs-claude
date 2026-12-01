@@ -35,8 +35,13 @@
       <button id="btn-hint" class="hint">Подсказка</button>
     </div>
     <div id="review-bar" class="row" hidden>
-      <button id="btn-review-analyze">Анализ партии</button>
+      <button id="btn-review-analyze">Разбор партии</button>
       <button id="btn-review-close" class="primary">Закрыть просмотр</button>
+    </div>
+
+    <div id="review-top" hidden>
+      <svg id="graph" preserveAspectRatio="none" role="img" aria-label="График оценки"></svg>
+      <div id="move-card"></div>
     </div>
 
     <div id="status"></div>
@@ -50,6 +55,14 @@
       <button id="btn-history">История</button>
       <button id="btn-settings">Настройки</button>
     </nav>
+
+    <section id="review-summary" hidden>
+      <div class="acc">
+        <div><div class="acc-val" id="acc-me"></div><div class="muted">Вы, точность</div></div>
+        <div><div class="acc-val" id="acc-op"></div><div class="muted">Соперник</div></div>
+      </div>
+      <table id="cls-table"></table>
+    </section>
 
     <ol id="moves"></ol>
   </div>
@@ -117,7 +130,7 @@
     <p id="result-reason" class="muted"></p>
     <p id="analysis-status" class="muted"></p>
     <div class="col">
-      <button id="btn-analyze">Анализ партии</button>
+      <button id="btn-analyze">Разбор партии</button>
       <button id="btn-copy-pgn">Скопировать PGN</button>
       <button id="btn-result-new" class="primary">Новая партия</button>
       <button id="btn-result-close">Посмотреть доску</button>

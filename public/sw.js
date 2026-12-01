@@ -1,6 +1,6 @@
 // Кэш статики: при установке кладём оболочку и движок, остальное (хэшированные JS/CSS от Vite)
 // кэшируется при первой загрузке. Отдаём из кэша, в фоне обновляем (stale-while-revalidate).
-const CACHE = 'chess-v3';
+const CACHE = 'chess-v4';
 const CORE = [
   './',
   './index.html',

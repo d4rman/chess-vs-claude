@@ -1,0 +1,113 @@
+// Разбор партии: оценка каждого хода по потере ожидаемых очков (как на популярных шахматных сайтах).
+// Чистые функции: тесты в test/logic.test.mjs
+import { Chess } from 'chess.js';
+
+export const CLASS_META = {
+  brilliant: { label: 'Блестящий', sym: '!!', color: '#1fb5a0' },
+  great: { label: 'Отличный', sym: '!', color: '#5a8fc4' },
+  best: { label: 'Лучший', sym: '★', color: '#78a83c' },
+  excellent: { label: 'Превосходный', sym: '✓', color: '#93b84a' },
+  good: { label: 'Хороший', sym: '✓', color: '#8fa889' },
+  forced: { label: 'Вынужденный', sym: '→', color: '#8fa889' },
+  inaccuracy: { label: 'Неточность', sym: '?!', color: '#e8b737' },
+  miss: { label: 'Упущение', sym: '✕', color: '#e06c5a' },
+  mistake: { label: 'Ошибка', sym: '?', color: '#e3862a' },
+  blunder: { label: 'Зевок', sym: '??', color: '#c9302c' },
+};
+export const CLASS_ORDER = Object.keys(CLASS_META);
+
+const VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+
+// Оценка от стороны, которая ходит, в сантипешках (мат = ±10000)
+export function relCp(score) {
+  if (!score) return 0;
+  if (score.mate != null) return score.mate > 0 ? 10000 - score.mate : -10000 - score.mate;
+  return score.cp;
+}
+
+// Шанс на победу 0..100 (формула Lichess)
+export const winPct = (cp) => 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * cp)) - 1);
+
+// Точность хода 0..100 по падению шанса на победу (формула Lichess)
+export function moveAccuracy(wpBefore, wpAfter) {
+  const a = 103.1668 * Math.exp(-0.04354 * Math.max(0, wpBefore - wpAfter)) - 3.1669;
+  return Math.max(0, Math.min(100, a));
+}
+
+// Жертва: отдали фигуру (не пешку) под бой так, что чистый минус не меньше 2 пешек
+export function isSacrifice(after, move) {
+  const v = VAL[move.promotion || move.piece];
+  if (v < 3) return false;
+  const caps = after.moves({ verbose: true }).filter((m) => m.to === move.to);
+  if (!caps.length) return false;
+  const gained = move.captured ? VAL[move.captured] : 0;
+  const defended = after.isAttacked(move.to, move.color);
+  const cheapest = Math.min(...caps.map((m) => (m.piece === 'k' ? 99 : VAL[m.piece])));
+  const loss = defended ? v - cheapest : v;
+  return loss - gained >= 2;
+}
+
+// moves: SAN; positions[i] = {score, second, uci} для позиции после i полуходов
+export function buildReview(moves, positions) {
+  const chess = new Chess();
+  const evals = positions.map((p, i) => {
+    const cp = relCp(p.score);
+    return i % 2 === 0 ? cp : -cp; // партия с начальной позиции: чётные полуходы = ход белых
+  });
+  const cls = [];
+  const best = [];
+  const acc = { w: [], b: [] };
+  for (let i = 0; i < moves.length; i++) {
+    const p = positions[i];
+    const legalCount = chess.moves().length;
+    const fenBefore = chess.fen();
+    const move = chess.move(moves[i]);
+    const uci = move.from + move.to + (move.promotion || '');
+    const wpBefore = winPct(relCp(p.score));
+    const wpAfter = 100 - winPct(relCp(positions[i + 1]?.score));
+    const loss = Math.max(0, wpBefore - wpAfter) / 100;
+    const isBest = uci === p.uci;
+    const gap = p.second ? (wpBefore - winPct(relCp(p.second))) / 100 : 1;
+    let c;
+    if (legalCount === 1) c = 'forced';
+    else if (isBest || loss < 0.005) {
+      if (isBest && isSacrifice(chess, move) && wpAfter >= 50 && wpBefore < 95) c = 'brilliant';
+      else if (isBest && gap >= 0.2 && wpBefore < 95) c = 'great';
+      else c = 'best';
+    } else if (loss < 0.02) c = 'excellent';
+    else if (loss < 0.05) c = 'good';
+    else if (loss < 0.1) c = 'inaccuracy';
+    else if (loss < 0.2) c = 'mistake';
+    else c = 'blunder';
+    // соперник только что ошибся, а мы не наказали
+    if ((c === 'inaccuracy' || c === 'mistake') && ['mistake', 'blunder'].includes(cls[i - 1])) c = 'miss';
+    // мат решает всё, даже если позиция и так была плохой
+    const before = relCp(p.score);
+    const after = -relCp(positions[i + 1]?.score);
+    if (after <= -9000 && before > -9000) c = 'blunder'; // подставился под мат
+    else if (before >= 9000 && after < 9000) c = 'miss'; // упустил мат
+    cls.push(c);
+    best.push(isBest ? null : sanOf(fenBefore, p.uci));
+    acc[move.color].push(moveAccuracy(wpBefore, wpAfter));
+  }
+  const mean = (a) => (a.length ? Math.round((a.reduce((s, x) => s + x, 0) / a.length) * 10) / 10 : null);
+  const counts = { w: {}, b: {} };
+  cls.forEach((c, i) => {
+    const side = i % 2 === 0 ? 'w' : 'b';
+    counts[side][c] = (counts[side][c] || 0) + 1;
+  });
+  return { evals, cls, best, accuracy: { w: mean(acc.w), b: mean(acc.b) }, counts };
+}
+
+function sanOf(fen, uci) {
+  if (!uci) return null;
+  const m = new Chess(fen).moves({ verbose: true }).find((x) => x.from + x.to + (x.promotion || '') === uci);
+  return m ? m.san : null;
+}
+
+// Значок класса в SVG. size = диаметр в px.
+export function badgeSvg(c, size = 18) {
+  const m = CLASS_META[c];
+  const fs = m.sym.length > 1 ? 9 : 12;
+  return `<svg width="${size}" height="${size}" viewBox="0 0 20 20" aria-label="${m.label}"><circle cx="10" cy="10" r="9.5" fill="${m.color}"/><text x="10" y="10" dy="0.35em" text-anchor="middle" font-size="${fs}" font-weight="800" font-family="-apple-system,Segoe UI,sans-serif" fill="#fff">${m.sym}</text></svg>`;
+}

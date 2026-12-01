@@ -120,21 +120,6 @@ export function evalText(whiteCp) {
   return (whiteCp > 0 ? '+' : '') + (whiteCp / 100).toFixed(1);
 }
 
-const clamp = (v) => Math.max(-1000, Math.min(1000, v));
-
-// evals[i] = оценка позиции после i полуходов (за белых). Метки только на ходах игрока.
-export function analysisMarks(evals, player) {
-  const sign = player === 'w' ? 1 : -1;
-  const marks = [];
-  for (let i = 0; i + 1 < evals.length; i++) {
-    const mover = i % 2 === 0 ? 'w' : 'b';
-    if (mover !== player) { marks.push(''); continue; }
-    const drop = sign * clamp(evals[i]) - sign * clamp(evals[i + 1]);
-    marks.push(drop > 200 ? '??' : drop > 100 ? '?' : '');
-  }
-  return marks;
-}
-
 export function buildPgn(game, whiteName, blackName) {
   const chess = replay(game.moves);
   const d = new Date(game.date);
@@ -145,13 +130,6 @@ export function buildPgn(game, whiteName, blackName) {
   const r = game.result;
   chess.setHeader('Result', !r ? '*' : r.winner === 'w' ? '1-0' : r.winner === 'b' ? '0-1' : '1/2-1/2');
   return chess.pgn();
-}
-
-// 'g1f3' в позиции fen -> 'Nf3' (null, если хода нет)
-export function sanFromUci(fen, uci) {
-  if (!uci) return null;
-  const m = new Chess(fen).moves({ verbose: true }).find((x) => x.from + x.to + (x.promotion || '') === uci);
-  return m ? m.san : null;
 }
 
 // SAN в позиции после первых ply полуходов -> {orig, dest} для стрелки на доске
