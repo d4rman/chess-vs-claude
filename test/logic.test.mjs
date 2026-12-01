@@ -109,3 +109,12 @@ test('стоимость и PGN', () => {
   assert.match(pgn, /2\. g4 Qh4# 0-1/);
   new Chess().loadPgn(pgn); // не кидает
 });
+
+test('лучший ход: UCI -> SAN и стрелка', () => {
+  const fen = new Chess().fen();
+  assert.equal(L.sanFromUci(fen, 'g1f3'), 'Nf3');
+  assert.equal(L.sanFromUci(fen, 'e2e5'), null);
+  assert.equal(L.sanFromUci(new Chess('8/P7/8/8/8/7k/8/4K3 w - - 0 1').fen(), 'a7a8q'), 'a8=Q');
+  assert.deepEqual(L.arrowOf(['e4', 'e5'], 2, 'Nf3'), { orig: 'g1', dest: 'f3' });
+  assert.equal(L.arrowOf(['e4'], 1, 'Nf3'), null);
+});

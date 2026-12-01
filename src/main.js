@@ -72,6 +72,7 @@ function render() {
     lastMove: last ? [last.from, last.to] : undefined,
     check: chess.inCheck(),
     movable: { color: L.colorName(g.player), dests: myTurn ? L.destsOf(chess) : new Map() },
+    drawable: { autoShapes: shapes(g, ply, chess.fen(), live) },
   });
 
   $('matchup').textContent = review
@@ -85,10 +86,11 @@ function render() {
   const viewing = ply < g.moves.length ? `Просмотр: ход ${ply} из ${g.moves.length}. ` : '';
   if (review) st.textContent = viewing + resultTitle(g) + ': ' + g.result.reason;
   else if (busy) st.textContent = viewing + (g.mode === 'claude' ? 'Claude' : 'Stockfish') + ' думает';
-  else if (viewing) st.textContent = viewing + 'Нажми » чтобы вернуться';
+  else if (viewing && !mistakeNote(g, ply)) st.textContent = viewing + 'Нажми » чтобы вернуться';
   else if (g.result) st.textContent = resultTitle(g) + ': ' + g.result.reason;
   else if (chess.turn() === g.player) st.textContent = chess.inCheck() ? 'Ваш ход. Шах!' : 'Ваш ход';
   else st.textContent = 'Ход соперника';
+  if (mistakeNote(g, ply)) st.textContent = viewing + mistakeNote(g, ply);
 
   const c = $('comment');
   c.hidden = !!review || !g.comment;
@@ -98,11 +100,46 @@ function render() {
   $('btn-review-analyze').hidden = !review || !!review.marks;
   $('btn-undo').disabled = !!review || !!g.result || L.undoForPlayer(g.moves, g.player).length === g.moves.length;
   $('btn-resign').disabled = !!review || !!g.result || g.moves.length === 0;
+  $('btn-hint').disabled = !myTurn;
   $('nav-first').disabled = $('nav-prev').disabled = ply === 0;
   $('nav-next').disabled = $('nav-last').disabled = ply === g.moves.length;
   renderMoves(hist.map((m) => m.san), g.marks, ply);
   renderEvalBar();
 }
+
+// Стрелки: зелёная = подсказка или лучший ход вместо ошибки, красная = сыгранный ход-ошибка
+let hint = null; // {fen, orig, dest}
+function shapes(g, ply, fen, live) {
+  if (live && hint?.fen === fen) return [{ orig: hint.orig, dest: hint.dest, brush: 'green' }];
+  const best = g.marks?.[ply - 1] && g.best?.[ply - 1];
+  const a = best && L.arrowOf(g.moves, ply - 1, best);
+  return a ? [{ orig: a.orig, dest: a.dest, brush: 'green' }] : [];
+}
+function mistakeNote(g, ply) {
+  const mark = g.marks?.[ply - 1];
+  const best = g.best?.[ply - 1];
+  return mark && best ? `${g.moves[ply - 1]}${mark} Лучше было ${best} (зелёная стрелка).` : '';
+}
+
+async function showHint() {
+  const fen = current().fen();
+  const btn = $('btn-hint');
+  btn.disabled = true;
+  btn.textContent = 'Думаю…';
+  try {
+    const r = await engine.search(fen, { skill: 20, movetime: 1000 });
+    if (r.uci && current().fen() === fen) {
+      hint = { fen, orig: r.uci.slice(0, 2), dest: r.uci.slice(2, 4) };
+      game.hints = (game.hints || 0) + 1;
+      persist();
+    }
+  } catch (e) {
+    showError('Подсказка не удалась: ' + e.message);
+  }
+  btn.textContent = 'Подсказка';
+  render();
+}
+$('btn-hint').onclick = showHint;
 
 function renderMoves(sans, marks, ply) {
   const ol = $('moves');
@@ -371,7 +408,7 @@ function finish() {
       id: game.id, date: game.date, mode: game.mode, opponent: opponentLabel(game),
       group: game.mode === 'claude' ? MODELS[game.model].label : (game.level === 'elo' ? 'По Elo' : SF_LEVELS[game.level].label),
       outcome: outcome(game), reason: game.result.reason, pgn: pgnOf(game), cost: game.tokens.cost,
-      player: game.player, moves: game.moves.slice(), marks: game.marks,
+      player: game.player, moves: game.moves.slice(), marks: game.marks, best: game.best,
     });
     save(K.history, hist.slice(0, 300));
     game.recorded = true;
@@ -382,7 +419,7 @@ function finish() {
 
 function showResult() {
   $('result-title').textContent = resultTitle(game);
-  $('result-reason').textContent = `${game.result.reason} · ${opponentLabel(game)} · ходов: ${Math.ceil(game.moves.length / 2)}`;
+  $('result-reason').textContent = `${game.result.reason} · ${opponentLabel(game)} · ходов: ${Math.ceil(game.moves.length / 2)}${game.hints ? ` · подсказок: ${game.hints}` : ''}`;
   $('analysis-status').textContent = game.marks ? analysisSummary(game.marks) : '';
   $('btn-analyze').hidden = !!game.marks || game.moves.length === 0;
   $('btn-analyze').disabled = false;
@@ -392,7 +429,7 @@ function showResult() {
 function analysisSummary(marks) {
   const b = marks.filter((m) => m === '??').length;
   const m = marks.filter((x) => x === '?').length;
-  return `Анализ: зевков (??) ${b}, ошибок (?) ${m}. Отмечены в списке ходов.`;
+  return `Анализ: зевков (??) ${b}, ошибок (?) ${m}. Тапни по отмеченному ходу, чтобы увидеть, как было лучше.`;
 }
 
 // g: текущая партия или партия из истории; out: куда писать прогресс
@@ -400,19 +437,22 @@ async function analyze(g, btn, out) {
   btn.disabled = true;
   const c = new Chess();
   const evals = [];
+  const bests = [];
   try {
     for (let i = 0; i <= g.moves.length; i++) {
       if (i > 0) c.move(g.moves[i - 1]);
       out.textContent = `Stockfish смотрит партию: ${i}/${g.moves.length}`;
-      const s = await engine.evaluate(c.fen(), ANALYSIS_MOVETIME);
-      evals.push(L.toWhiteCp(s, c.turn()));
+      const r = await engine.search(c.fen(), { skill: 20, movetime: ANALYSIS_MOVETIME });
+      evals.push(L.toWhiteCp(r.score, c.turn()));
+      bests.push(L.sanFromUci(c.fen(), r.uci));
       if (shown() !== g && game !== g) return;
     }
     g.marks = L.analysisMarks(evals, g.player);
+    g.best = g.marks.map((m, i) => (m ? bests[i] : ''));
     if (g === game) persist();
     const hist = load(K.history, []);
     const h = hist.find((x) => x.id === g.id);
-    if (h) { h.marks = g.marks; save(K.history, hist); }
+    if (h) { h.marks = g.marks; h.best = g.best; save(K.history, hist); }
     render();
     out.textContent = analysisSummary(g.marks);
     btn.hidden = true;
@@ -434,7 +474,7 @@ function openReview(h) {
   const other = player === 'w' ? 'b' : 'w';
   const winner = h.outcome === 'draw' ? null : h.outcome === 'win' ? player : other;
   const date = new Date(h.date).toLocaleDateString('ru-RU');
-  review = { id: h.id, moves, player, marks: h.marks || null, result: { winner, reason: h.reason }, title: `${date}, ${h.opponent}` };
+  review = { id: h.id, moves, player, marks: h.marks || null, best: h.best || null, result: { winner, reason: h.reason }, title: `${date}, ${h.opponent}` };
   viewPly = null;
   $('dlg-history').close();
   render();

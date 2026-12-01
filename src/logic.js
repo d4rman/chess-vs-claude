@@ -146,3 +146,21 @@ export function buildPgn(game, whiteName, blackName) {
   chess.setHeader('Result', !r ? '*' : r.winner === 'w' ? '1-0' : r.winner === 'b' ? '0-1' : '1/2-1/2');
   return chess.pgn();
 }
+
+// 'g1f3' в позиции fen -> 'Nf3' (null, если хода нет)
+export function sanFromUci(fen, uci) {
+  if (!uci) return null;
+  const m = new Chess(fen).moves({ verbose: true }).find((x) => x.from + x.to + (x.promotion || '') === uci);
+  return m ? m.san : null;
+}
+
+// SAN в позиции после первых ply полуходов -> {orig, dest} для стрелки на доске
+export function arrowOf(moves, ply, san) {
+  const c = replay(moves.slice(0, ply));
+  try {
+    const m = c.move(san);
+    return { orig: m.from, dest: m.to };
+  } catch {
+    return null;
+  }
+}

@@ -116,9 +116,10 @@ td.n { text-align: right; font-variant-numeric: tabular-nums; }
 .res-loss { color: #ff6b5e; }
 .promo .cg-wrap { display: block; width: 100%; height: 100%; }
 .promo .cg-wrap piece { position: static; display: block; width: 100%; height: 100%; background-size: cover; will-change: auto; }
-.nav { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 8px 10px 0; }
+.nav { display: grid; grid-template-columns: repeat(4, 1fr) 2fr; gap: 6px; padding: 8px 10px 0; }
 .nav button { font-size: 22px; min-height: 44px; }
 #review-bar { padding: 8px 10px 0; margin: 0; }
 #review-bar[hidden] { display: none; }
 #moves span[data-ply] { cursor: pointer; }
 .haptic { position: absolute; left: -9999px; opacity: 0; pointer-events: none; }
+.nav button.hint { font-size: 15px; }
