@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#161512">
+  <meta name="color-scheme" content="dark">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Шахматы">
+  <link rel="apple-touch-icon" href="/icons/icon-180.png">
+  <link rel="icon" href="/icons/icon-180.png">
+  <link rel="manifest" href="/manifest.json">
+  <title>Шахматы против Claude</title>
+</head>
+<body>
+  <div id="app">
+    <header class="top">
+      <div id="matchup"></div>
+      <div id="cost" class="muted"></div>
+    </header>
+
+    <div class="board-row">
+      <div id="evalbar" hidden><div id="evalfill"></div><span id="evaltext"></span></div>
+      <div id="board"></div>
+    </div>
+
+    <div id="status"></div>
+    <div id="comment" hidden></div>
+    <div id="error" hidden><span id="error-text"></span> <button id="btn-retry" class="small">Повторить</button></div>
+
+    <nav class="actions">
+      <button id="btn-new">Новая</button>
+      <button id="btn-undo">Отменить</button>
+      <button id="btn-resign">Сдаться</button>
+      <button id="btn-history">История</button>
+      <button id="btn-settings">Настройки</button>
+    </nav>
+
+    <ol id="moves"></ol>
+  </div>
+
+  <dialog id="dlg-settings">
+    <h2>Настройки</h2>
+    <label class="field">API-ключ Anthropic
+      <input id="set-key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-ant-...">
+    </label>
+    <p id="key-status" class="muted"></p>
+    <div class="row">
+      <button id="btn-key-save">Сохранить ключ</button>
+      <button id="btn-key-del" class="danger">Удалить ключ</button>
+    </div>
+    <p class="muted small-text">Ключ хранится только в этом браузере (localStorage) и уходит только на api.anthropic.com. Без ключа работает режим «Против Stockfish».</p>
+
+    <label class="check"><input id="set-claude-comments" type="checkbox"> Реплики Claude в режиме «Против Claude»</label>
+    <label class="check"><input id="set-sf-comments" type="checkbox"> Claude комментирует игру против Stockfish</label>
+    <label class="field">Модель комментатора
+      <select id="set-comment-model"></select>
+    </label>
+    <label class="check"><input id="set-evalbar" type="checkbox"> Шкала оценки позиции</label>
+
+    <p id="totals" class="muted"></p>
+    <div class="row"><button id="btn-settings-close" class="primary">Готово</button></div>
+  </dialog>
+
+  <dialog id="dlg-new">
+    <h2>Новая партия</h2>
+    <div class="seg" id="new-mode">
+      <button data-v="claude">Против Claude</button>
+      <button data-v="stockfish">Против Stockfish</button>
+    </div>
+    <div id="new-claude">
+      <label class="field">Модель <select id="new-model"></select></label>
+      <label class="field">Уровень <select id="new-claude-level"></select></label>
+      <p id="new-nokey" class="warn" hidden>Нет API-ключа. Добавь его в настройках.</p>
+    </div>
+    <div id="new-sf">
+      <label class="field">Уровень <select id="new-sf-level"></select></label>
+      <label class="field" id="new-elo-wrap">Elo: <b id="new-elo-val"></b>
+        <input id="new-elo" type="range" min="1350" max="2800" step="50">
+      </label>
+    </div>
+    <div class="seg" id="new-color">
+      <button data-v="w">Белые</button>
+      <button data-v="b">Чёрные</button>
+      <button data-v="r">Случайно</button>
+    </div>
+    <div class="row">
+      <button id="btn-new-cancel">Отмена</button>
+      <button id="btn-new-start" class="primary">Играть</button>
+    </div>
+  </dialog>
+
+  <dialog id="dlg-promo">
+    <h2>Превращение</h2>
+    <div id="promo-pieces" class="promo"></div>
+    <div class="row"><button id="btn-promo-cancel">Отмена</button></div>
+  </dialog>
+
+  <dialog id="dlg-result">
+    <h2 id="result-title"></h2>
+    <p id="result-reason" class="muted"></p>
+    <p id="analysis-status" class="muted"></p>
+    <div class="col">
+      <button id="btn-analyze">Анализ партии</button>
+      <button id="btn-copy-pgn">Скопировать PGN</button>
+      <button id="btn-result-new" class="primary">Новая партия</button>
+      <button id="btn-result-close">Посмотреть доску</button>
+    </div>
+  </dialog>
+
+  <dialog id="dlg-history">
+    <h2>Статистика</h2>
+    <div id="stats"></div>
+    <h2>История партий</h2>
+    <div id="history-list"></div>
+    <div class="row"><button id="btn-history-close" class="primary">Закрыть</button></div>
+  </dialog>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
