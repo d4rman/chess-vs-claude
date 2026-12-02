@@ -77,6 +77,17 @@ export function eloFromAccuracy(acc) {
   return t.at(-1)[1];
 }
 
+// Точность прощает зевки, если остальные ходы точные (так играют слабые боты: хорошие ходы вперемешку со случайными).
+// Поэтому грубые ошибки ограничивают оценку сверху. counts: {blunder, mistake, miss} одной стороны
+export function gameElo(acc, counts = {}) {
+  const base = eloFromAccuracy(acc);
+  if (base == null) return null;
+  const b = counts.blunder || 0;
+  const m = (counts.mistake || 0) + (counts.miss || 0);
+  const cap = Math.min(b >= 3 ? 900 : b === 2 ? 1300 : b === 1 ? 1800 : 3000, m >= 4 ? 1500 : 3000);
+  return Math.min(base, cap);
+}
+
 // Жертва: отдали фигуру (не пешку) под бой так, что чистый минус не меньше 2 пешек
 export function isSacrifice(after, move) {
   const v = VAL[move.promotion || move.piece];

@@ -349,3 +349,10 @@ test('точность партии по Lichess и оценка Elo', async () 
   assert.equal(R2.eloFromAccuracy(30), 250);
   assert.ok(R2.eloFromAccuracy(96) > R2.eloFromAccuracy(90));
 });
+
+test('Elo за партию: зевки ограничивают оценку', async () => {
+  const R2 = await import('../src/review.js');
+  assert.equal(R2.gameElo(85, { blunder: 3, mistake: 2 }), 900);
+  assert.equal(R2.gameElo(85, {}), 1700);
+  assert.equal(R2.gameElo(96, { miss: 2 }), R2.eloFromAccuracy(96));
+});

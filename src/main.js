@@ -242,8 +242,8 @@ function renderReview(g, ply) {
   const few = Math.floor(g.moves.length / 2) < 10;
   $('acc-me').textContent = acc[me] ?? '–';
   $('acc-op').textContent = acc[op] ?? '–';
-  $('elo-me').textContent = few ? 'мало ходов для оценки' : `игра на ≈ ${R.eloFromAccuracy(acc[me])} Elo`;
-  $('elo-op').textContent = few ? '' : `≈ ${R.eloFromAccuracy(acc[op])} Elo`;
+  $('elo-me').textContent = few ? 'мало ходов для оценки' : `игра на ≈ ${R.gameElo(acc[me], a.counts[me])} Elo`;
+  $('elo-op').textContent = few ? '' : `≈ ${R.gameElo(acc[op], a.counts[op])} Elo`;
   $('cls-table').innerHTML = R.CLASS_ORDER
     .filter((c) => a.counts[me][c] || a.counts[op][c] || c !== 'forced')
     .map((c) => `<tr><td class="n">${a.counts[me][c] || 0}</td><td>${R.badgeSvg(c, 20)} ${R.CLASS_META[c].label}</td><td class="n">${a.counts[op][c] || 0}</td></tr>`)
