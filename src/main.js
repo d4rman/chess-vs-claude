@@ -10,9 +10,10 @@ import * as R from './review.js';
 import { callClaude, ApiError } from './claude.js';
 import { Engine } from './engine.js';
 import { moveFeedback, unlockAudio } from './feedback.js';
+import * as P from './puzzles.js';
 
 const $ = (id) => document.getElementById(id);
-const K = { key: 'chess.apiKey', settings: 'chess.settings', game: 'chess.game', history: 'chess.history', totals: 'chess.totals' };
+const K = { key: 'chess.apiKey', settings: 'chess.settings', game: 'chess.game', history: 'chess.history', totals: 'chess.totals', puzzles: 'chess.puzzles' };
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 
@@ -24,6 +25,8 @@ const settings = {
 };
 let totals = load(K.totals, { in: 0, out: 0, cost: 0 });
 let game = load(K.game, null);
+const pz = { rating: 1500, solved: 0, failed: 0, streak: 0, seen: [], ...load(K.puzzles, {}) };
+let puzzles = null; // [[fen, 'ходы uci', рейтинг]], грузится при первой задаче
 let token = 0; // растёт при каждом изменении партии: устаревшие ответы ИИ отбрасываются
 let busy = false;
 const evalCache = new Map(); // fen -> оценка за белых
@@ -31,7 +34,7 @@ const engine = new Engine(ENGINE_URL);
 
 const persist = () => save(K.game, game);
 const saveSettings = () => save(K.settings, settings);
-const current = () => L.replay(game.moves);
+const current = () => L.replay(game.moves, game.fen);
 const opponentLabel = (g) => g.mode === 'claude'
   ? `Claude ${MODELS[g.model].label}`
   : `Stockfish ${g.level === 'elo' ? 'Elo ' + g.elo : SF_LEVELS[g.level].label}`;
@@ -54,12 +57,12 @@ let viewPly = null;
 let review = null;
 const shown = () => review || game;
 const shownPly = () => viewPly ?? shown().moves.length;
-const displayed = () => L.replay(shown().moves.slice(0, shownPly()));
+const displayed = () => L.replay(shown().moves.slice(0, shownPly()), shown().fen);
 
 function render() {
   const g = shown();
   if (!g) return;
-  const full = L.replay(g.moves);
+  const full = L.replay(g.moves, g.fen);
   const hist = full.history({ verbose: true });
   const ply = shownPly();
   const chess = ply === g.moves.length ? full : displayed();
@@ -76,19 +79,21 @@ function render() {
     drawable: { autoShapes: shapes(g, ply, chess.fen(), live) },
   });
 
+  const puzzle = !review && g.mode === 'puzzle';
   $('matchup').textContent = review
     ? `Из истории: ${review.title}`
-    : `Вы (${g.player === 'w' ? 'белые' : 'чёрные'}) против ${opponentLabel(g)}`;
+    : puzzle ? `Задача ★${g.rating}` : `Вы (${g.player === 'w' ? 'белые' : 'чёрные'}) против ${opponentLabel(g)}`;
   const t = review ? null : g.tokens;
-  $('cost').textContent = t && t.in + t.out ? `${t.in + t.out} ток · $${t.cost.toFixed(4)}` : '';
+  $('cost').textContent = puzzle ? `Рейтинг ${pz.rating} · серия ${pz.streak}` : t && t.in + t.out ? `${t.in + t.out} ток · $${t.cost.toFixed(4)}` : '';
 
   const st = $('status');
   st.classList.toggle('thinking', busy && !review);
   const viewing = ply < g.moves.length ? `Просмотр: ход ${ply} из ${g.moves.length}. ` : '';
   if (review) st.textContent = viewing + resultTitle(g) + ': ' + g.result.reason;
-  else if (busy) st.textContent = viewing + (g.mode === 'claude' ? 'Claude' : 'Stockfish') + ' думает';
-  else if (g.result) st.textContent = resultTitle(g) + ': ' + g.result.reason;
+  else if (busy) st.textContent = viewing + (puzzle ? 'Ход соперника' : (g.mode === 'claude' ? 'Claude' : 'Stockfish') + ' думает');
+  else if (g.result) st.textContent = puzzle ? g.result.reason : resultTitle(g) + ': ' + g.result.reason;
   else if (viewing) st.textContent = viewing + 'Нажми » чтобы вернуться';
+  else if (puzzle) st.textContent = `Найдите лучший ход за ${g.player === 'w' ? 'белых' : 'чёрных'}`;
   else if (chess.turn() === g.player) st.textContent = chess.inCheck() ? 'Ваш ход. Шах!' : 'Ваш ход';
   else st.textContent = 'Ход соперника';
   renderReview(g, ply);
@@ -99,12 +104,15 @@ function render() {
 
   $('review-bar').hidden = !review;
   $('btn-review-analyze').hidden = !review || !!review.analysis;
-  $('btn-undo').disabled = !!review || !!g.result || L.undoForPlayer(g.moves, g.player).length === g.moves.length;
-  $('btn-resign').disabled = !!review || !!g.result || g.moves.length === 0;
+  $('puzzle-bar').hidden = !puzzle;
+  $('btn-pz-solution').disabled = !!g.result;
+  $('btn-undo').disabled = !!review || puzzle || !!g.result || L.undoForPlayer(g.moves, g.player).length === g.moves.length;
+  $('btn-resign').disabled = !!review || puzzle || !!g.result || g.moves.length === 0;
   $('btn-hint').disabled = !myTurn;
   $('nav-first').disabled = $('nav-prev').disabled = ply === 0;
   $('nav-next').disabled = $('nav-last').disabled = ply === g.moves.length;
-  renderMoves(hist.map((m) => m.san), g.analysis?.cls, ply);
+  const [, turn, , , , no] = (g.fen || 'x w - - 0 1').split(' ');
+  renderMoves(hist.map((m) => m.san), g.analysis?.cls, ply, turn === 'b' ? 1 : 0, +no);
   if (g.analysis) { barCp = g.analysis.evals[ply]; }
   renderEvalBar();
 }
@@ -189,6 +197,13 @@ $('graph').onclick = (e) => {
 
 async function showHint() {
   const fen = current().fen();
+  if (game.mode === 'puzzle') { // подсказка = ход из решения, задача считается нерешённой
+    const u = game.solution[game.moves.length];
+    hint = { fen, orig: u.slice(0, 2), dest: u.slice(2, 4) };
+    puzzleFail();
+    persist();
+    return render();
+  }
   const btn = $('btn-hint');
   btn.disabled = true;
   btn.textContent = 'Думаю…';
@@ -207,15 +222,16 @@ async function showHint() {
 }
 $('btn-hint').onclick = showHint;
 
-function renderMoves(sans, cls, ply) {
+// off = 1, если первый ход за чёрными (задачи); no = номер первого хода
+function renderMoves(sans, cls, ply, off = 0, no = 1) {
   const ol = $('moves');
   ol.innerHTML = '';
-  for (let i = 0; i < sans.length; i += 2) {
+  for (let k = 0; k < sans.length + off; k += 2) {
     const li = document.createElement('li');
-    li.innerHTML = `<span class="num">${i / 2 + 1}.</span>`;
-    for (const j of [i, i + 1]) {
+    li.innerHTML = `<span class="num">${no + k / 2}.</span>`;
+    for (const j of [k - off, k + 1 - off]) {
       const s = document.createElement('span');
-      if (j < sans.length) {
+      if (j >= 0 && j < sans.length) {
         const c = cls?.[j];
         s.innerHTML = (c && !['good', 'excellent', 'forced'].includes(c) ? R.badgeSvg(c, 16) + ' ' : '') + sans[j];
         s.dataset.ply = j + 1;
@@ -245,7 +261,8 @@ $('nav-last').onclick = () => goPly(Infinity);
 let barCp = null;
 function renderEvalBar() {
   const bar = $('evalbar');
-  if (bar.hidden !== !settings.evalBar) bar.hidden = !settings.evalBar;
+  const off = !settings.evalBar || shown()?.mode === 'puzzle';
+  if (bar.hidden !== off) bar.hidden = off;
   bar.classList.toggle('flip', shown()?.player === 'b');
   if (barCp == null) return;
   const pct = 50 + 50 * (2 / (1 + Math.exp(-barCp / 400)) - 1);
@@ -262,7 +279,7 @@ async function evalWhite(fen) {
 }
 
 async function updateEval() {
-  if (!settings.evalBar || !shown() || shown().analysis) return; // в разборе оценки уже посчитаны
+  if (!settings.evalBar || !shown() || shown().analysis || shown().mode === 'puzzle') return; // в разборе оценки уже посчитаны
   const fen = displayed().fen();
   try {
     const v = await evalWhite(fen);
@@ -275,11 +292,12 @@ function onUserMove(orig, dest) {
   const chess = current();
   const cands = chess.moves({ verbose: true }).filter((m) => m.from === orig && m.to === dest);
   if (!cands.length) return render();
+  const play = (m) => (game.mode === 'puzzle' ? puzzleMove(m) : applyMove(m.san));
   if (cands[0].promotion) {
-    askPromotion(chess.turn()).then((p) => (p ? applyMove(cands.find((m) => m.promotion === p).san) : render()));
+    askPromotion(chess.turn()).then((p) => (p ? play(cands.find((m) => m.promotion === p)) : render()));
     return;
   }
-  applyMove(cands[0].san);
+  play(cands[0]);
 }
 
 function applyMove(san) {
@@ -287,15 +305,16 @@ function applyMove(san) {
   token++;
   viewPly = null;
   const chess = current();
-  game.result = L.gameResult(chess);
+  if (game.mode === 'puzzle') puzzleCheckDone(chess);
+  else game.result = L.gameResult(chess);
   persist();
   if (!review) {
     render();
     updateEval();
     if (settings.sound) moveFeedback(chess.history({ verbose: true }).at(-1));
   }
-  if (game.result) finish();
-  else maybeAiTurn();
+  if (game.result && game.mode !== 'puzzle') finish();
+  else if (!game.result) maybeAiTurn();
 }
 
 async function maybeAiTurn() {
@@ -306,7 +325,8 @@ async function maybeAiTurn() {
   hideError();
   render();
   try {
-    const r = game.mode === 'claude' ? await claudeMove(chess, my) : await engineMove(chess);
+    const r = game.mode === 'claude' ? await claudeMove(chess, my)
+      : game.mode === 'puzzle' ? await puzzleReply(chess) : await engineMove(chess);
     if (my !== token) return;
     busy = false;
     if (r.comment !== undefined) game.comment = r.comment ? { text: r.comment, random: !!r.random } : null;
@@ -363,6 +383,89 @@ async function engineMove(chess) {
   if (!m) throw new Error(`Stockfish вернул странный ход: ${r.uci}`);
   return { san: m.san };
 }
+
+// ---------- задачи ----------
+const savePz = () => save(K.puzzles, pz);
+const moveOf = (u) => ({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] });
+
+function rate(score) {
+  pz.rating = P.eloUpdate(pz.rating, game.rating, score);
+  if (score) { pz.solved++; pz.streak++; } else { pz.failed++; pz.streak = 0; }
+  savePz();
+}
+
+// Первая ошибка, подсказка или показ решения: задача не засчитана
+function puzzleFail() {
+  if (game.failed) return;
+  game.failed = true;
+  rate(0);
+}
+
+function puzzleCheckDone(chess) {
+  if (game.moves.length < game.solution.length && !chess.isCheckmate()) return;
+  game.result = { winner: game.player, reason: game.failed ? 'Решено, но не с первой попытки' : 'Решено!' };
+  if (!game.failed) rate(1);
+}
+
+function puzzleMove(m) {
+  const n = game.moves.length;
+  if (P.puzzleMoveOk(current().fen(), P.uciOf(m), game.solution[n], n === game.solution.length - 1)) {
+    hint = null;
+    hideError();
+    return applyMove(m.san);
+  }
+  puzzleFail();
+  persist();
+  showError('Неверно. Попробуй ещё раз или нажми «Решение».');
+  render(); // фигура возвращается на место
+}
+
+async function puzzleReply(chess) {
+  await new Promise((r) => setTimeout(r, game.moves.length ? 400 : 700));
+  return { san: chess.move(moveOf(game.solution[game.moves.length])).san };
+}
+
+async function newPuzzle() {
+  try {
+    puzzles ??= await (await fetch('./puzzles.json')).json();
+  } catch {
+    return showError('Не удалось загрузить задачи. Проверь интернет и попробуй ещё.');
+  }
+  const i = P.pickPuzzle(puzzles, pz.rating, new Set(pz.seen));
+  const [fen, line, rating] = puzzles[i];
+  if (!pz.seen.includes(i)) pz.seen.push(i);
+  savePz();
+  game = {
+    id: Date.now(), date: new Date().toISOString(), mode: 'puzzle', idx: i, fen, rating,
+    solution: line.split(' '),
+    player: fen.split(' ')[1] === 'w' ? 'b' : 'w', // первый ход в базе делает соперник
+    moves: [], comment: null, tokens: { in: 0, out: 0, cost: 0 }, result: null, failed: false,
+  };
+  token++;
+  busy = false;
+  viewPly = null;
+  hint = null;
+  hideError();
+  persist();
+  render();
+  maybeAiTurn();
+}
+
+$('btn-pz-next').onclick = () => { if (review) closeReview(); newPuzzle(); };
+$('btn-pz-solution').onclick = () => {
+  if (game?.mode !== 'puzzle' || game.result) return;
+  token++;
+  busy = false;
+  viewPly = null;
+  hint = null;
+  puzzleFail();
+  const c = current();
+  for (const u of game.solution.slice(game.moves.length)) game.moves.push(c.move(moveOf(u)).san);
+  game.result = { winner: null, reason: 'Решение показано' };
+  hideError();
+  persist();
+  render();
+};
 
 async function commentate(gid) {
   if (!settings.sfComments || !apiKey) return;
@@ -638,6 +741,9 @@ function renderNewGame() {
   for (const b of $('new-mode').children) b.classList.toggle('on', b.dataset.v === settings.mode);
   for (const b of $('new-color').children) b.classList.toggle('on', b.dataset.v === settings.color);
   $('new-claude').hidden = settings.mode !== 'claude';
+  $('new-color').hidden = settings.mode === 'puzzle';
+  $('new-pz').hidden = settings.mode !== 'puzzle';
+  $('new-pz').textContent = `Задачи из базы Lichess, без ИИ. Ваш рейтинг: ${pz.rating}, решено ${pz.solved} из ${pz.solved + pz.failed}.`;
   $('new-sf').hidden = settings.mode !== 'stockfish';
   $('new-nokey').hidden = !!apiKey;
   $('btn-new-start').disabled = settings.mode === 'claude' && !apiKey;
@@ -659,11 +765,11 @@ $('new-claude-level').onchange = (e) => { settings.claudeLevel = e.target.value;
 $('new-sf-level').onchange = (e) => { settings.sfLevel = e.target.value; renderNewGame(); };
 $('new-elo').oninput = (e) => { settings.elo = +e.target.value; $('new-elo-val').textContent = settings.elo; };
 $('btn-new-cancel').onclick = () => $('dlg-new').close();
-$('btn-new-start').onclick = () => { saveSettings(); $('dlg-new').close(); newGame(); };
+$('btn-new-start').onclick = () => { saveSettings(); $('dlg-new').close(); if (settings.mode === 'puzzle') newPuzzle(); else newGame(); };
 
 $('btn-new').onclick = () => {
   if (review) closeReview();
-  if (game && !game.result && game.moves.length && !confirm('Бросить текущую партию? Она не попадёт в статистику.')) return;
+  if (game && game.mode !== 'puzzle' && !game.result && game.moves.length && !confirm('Бросить текущую партию? Она не попадёт в статистику.')) return;
   openNewGame();
 };
 $('btn-undo').onclick = undo;
@@ -675,7 +781,7 @@ $('btn-review-close').onclick = closeReview;
 $('btn-copy-pgn').onclick = (e) => copyText(pgnOf(game), e.target);
 $('btn-result-new').onclick = () => { $('dlg-result').close(); openNewGame(); };
 $('btn-result-close').onclick = () => $('dlg-result').close();
-$('status').onclick = () => { if (!review && viewPly == null && game?.result) showResult(); };
+$('status').onclick = () => { if (!review && viewPly == null && game?.result && game.mode !== 'puzzle') showResult(); };
 
 // ---------- история и статистика ----------
 function renderHistory() {
@@ -689,9 +795,10 @@ function renderHistory() {
   }
   const rows = [...groups.entries()].sort().map(([k, s]) =>
     `<tr><td>${k}</td><td class="n">${s.win}</td><td class="n">${s.loss}</td><td class="n">${s.draw}</td></tr>`).join('');
-  $('stats').innerHTML = rows
+  $('stats').innerHTML = (rows
     ? `<table><tr><th>Соперник</th><th class="n">В</th><th class="n">П</th><th class="n">Н</th></tr>${rows}</table>`
-    : '<p class="muted">Пока нет сыгранных партий.</p>';
+    : '<p class="muted">Пока нет сыгранных партий.</p>')
+    + `<p class="muted">Задачи: рейтинг ${pz.rating}, решено ${pz.solved}, не решено ${pz.failed}.</p>`;
   const list = $('history-list');
   list.innerHTML = '';
   for (const h of hist.slice(0, 100)) {

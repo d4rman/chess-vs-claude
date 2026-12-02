@@ -39,6 +39,11 @@
       <button id="btn-review-close" class="primary">Закрыть просмотр</button>
     </div>
 
+    <div id="puzzle-bar" class="row" hidden>
+      <button id="btn-pz-solution">Решение</button>
+      <button id="btn-pz-next" class="primary">Следующая задача</button>
+    </div>
+
     <div id="review-top" hidden>
       <svg id="graph" preserveAspectRatio="none" role="img" aria-label="График оценки"></svg>
       <div id="move-card"></div>
@@ -96,7 +101,9 @@
     <div class="seg" id="new-mode">
       <button data-v="claude">Против Claude</button>
       <button data-v="stockfish">Против Stockfish</button>
+      <button data-v="puzzle">Задачи</button>
     </div>
+    <p id="new-pz" class="muted" hidden></p>
     <div id="new-claude">
       <label class="field">Модель <select id="new-model"></select></label>
       <label class="field">Уровень <select id="new-claude-level"></select></label>

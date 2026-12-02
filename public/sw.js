@@ -1,10 +1,11 @@
 // Кэш статики: при установке кладём оболочку и движок, остальное (хэшированные JS/CSS от Vite)
 // кэшируется при первой загрузке. Страница: сеть, кэш только офлайн. Остальное: из кэша, в фоне обновляем.
-const CACHE = 'chess-v5';
+const CACHE = 'chess-v6';
 const CORE = [
   './',
   './index.html',
   './manifest.json',
+  './puzzles.json',
   './icons/icon-180.png',
   './icons/icon-512.png',
   './engine/stockfish-19-lite-single.js',

@@ -182,3 +182,24 @@ test('разбор: ход под мат = зевок, даже в плохой 
   const r3 = R.buildReview(['e4', 'a6'], [s(30, 'e2e4'), { score: { mate: 1 }, uci: 'e7e5', second: { cp: 0 } }, s(40, 'x')]);
   assert.equal(r3.cls[1], 'miss'); // был мат, сыграл другое
 });
+
+import * as P from '../src/puzzles.js';
+
+test('задачи: выбор по рейтингу, проверка хода, рейтинг', () => {
+  const list = [['f', 'a', 500], ['f', 'a', 1500], ['f', 'a', 1550], ['f', 'a', 2500]];
+  assert.equal(P.pickPuzzle(list, 1500, new Set([1]), () => 0), 2);
+  assert.equal(P.pickPuzzle(list, 2400, new Set(), () => 0), 3);
+  assert.equal(P.pickPuzzle(list, 1500, new Set([0, 1, 2, 3]), () => 0), 0); // всё решено: по кругу
+  // мат в 1: решение Re8, но другой мат на последнем ходу тоже засчитывается
+  const fen = '6k1/5ppp/8/8/8/8/8/R3R1K1 w - - 0 1';
+  assert.ok(P.puzzleMoveOk(fen, 'e1e8', 'e1e8', true));
+  assert.ok(P.puzzleMoveOk(fen, 'a1a8', 'e1e8', true));
+  assert.ok(!P.puzzleMoveOk(fen, 'a1a8', 'e1e8', false));
+  assert.ok(!P.puzzleMoveOk(fen, 'g1f1', 'e1e8', true));
+  assert.ok(!P.puzzleMoveOk(fen, 'e1e9', 'e1e8', true)); // мусор
+  assert.equal(P.eloUpdate(1500, 1500, 1), 1512);
+  assert.equal(P.eloUpdate(1500, 1500, 0), 1488);
+  assert.ok(P.eloUpdate(1500, 2500, 0) > 1499);
+  // replay с FEN задачи
+  assert.equal(L.replay(['Re8#'], fen).isCheckmate(), true);
+});

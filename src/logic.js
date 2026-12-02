@@ -5,8 +5,9 @@ import { MODELS, CLAUDE_LEVELS } from './config.js';
 export const colorName = (c) => (c === 'w' ? 'white' : 'black');
 export const colorRu = (c) => (c === 'w' ? 'белыми' : 'чёрными');
 
-export function replay(moves) {
-  const chess = new Chess();
+// fen: стартовая позиция (у задач), иначе начальная
+export function replay(moves, fen) {
+  const chess = new Chess(fen);
   for (const m of moves) chess.move(m);
   return chess;
 }
