@@ -58,6 +58,7 @@ export function applyResult(st, opp, score) {
   } else {
     s.rating = eloUpdate(s.rating, opp, score);
   }
+  s.n = (st.n ?? (st.log?.length || 0)) + 1; // всего рейтинговых партий, для слияния с аккаунтом
   s.peak = Math.max(s.peak || 0, s.rating || 0);
   const after = s.rating ?? s.est;
   s.log = [{ date: new Date().toISOString(), opp, score, before, after, placement }, ...s.log].slice(0, 50);

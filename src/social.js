@@ -4,7 +4,8 @@ import * as S from './stats.js';
 import { divisionOf } from './ranked.js';
 
 const rankText = (r) => (r == null ? 'нет' : `${r} · ${divisionOf(r).label}`);
-import { ACHIEVEMENTS, unlocked } from './achievements.js';
+import { ACHIEVEMENTS, unlocked, mainOpening } from './achievements.js';
+import * as Aw from './awards.js';
 
 const $ = (id) => document.getElementById(id);
 // Всё, что пришло с сервера или из PGN, экранируем: чужие строки не должны стать HTML
@@ -20,7 +21,7 @@ export function initSocial(deps) {
   $('fr-search').oninput = () => { clearTimeout(t); t = setTimeout(searchPeople, 300); };
 }
 
-function profileHtml({ name, sub, rows, puzzleRating, puzzlesSolved, ranked }) {
+function profileHtml({ name, sub, rows, puzzleRating, puzzlesSolved, ranked, streak = 0 }) {
   const s = S.summarize(rows);
   const b = s.bots;
   const pct = (x) => (b.total ? (x / b.total) * 100 : 0);
@@ -36,7 +37,8 @@ function profileHtml({ name, sub, rows, puzzleRating, puzzlesSolved, ranked }) {
     </div>
     <div class="wl"><i style="width:${pct(b.win)}%;background:var(--accent)"></i><i style="width:${pct(b.draw)}%;background:#8b8987"></i><i style="width:${pct(b.loss)}%;background:#e5604f"></i></div>
     <div class="tiles" style="grid-template-columns:1fr 1fr">
-      <div class="tile" style="grid-column:1/-1"><b>${ranked == null ? '—' : esc(rankText(ranked))}</b><span>рейтинг против ботов</span></div>
+      <div class="tile"><b>${ranked == null ? '—' : esc(rankText(ranked))}</b><span>рейтинг против ботов</span></div>
+      <div class="tile"><b>${streak}</b><span>дней подряд</span></div>
       <div class="tile"><b>${puzzleRating ?? 1500}</b><span>рейтинг в задачах</span></div>
       <div class="tile"><b>${puzzlesSolved ?? 0}</b><span>задач решено</span></div>
     </div>
@@ -55,6 +57,45 @@ function gamesList(el, games, meName) {
     b.onclick = () => D.openReview(h, meName);
     el.appendChild(b);
   }
+}
+
+// Награды за рейтинг и серии; got: Set id
+function awardsHtml(got) {
+  let html = `<div class="section-title">Награды: ${got.size} из ${Aw.AWARDS.length}</div>`;
+  for (const g of [...new Set(Aw.AWARDS.map((a) => a.group))]) {
+    html += `<div class="ach-group">${g}</div><div class="ach-grid">`;
+    for (const a of Aw.AWARDS.filter((x) => x.group === g)) {
+      const on = got.has(a.id);
+      html += `<div class="ach${on ? ' on' : ''}"><b>${on ? '✓ ' : ''}${esc(a.name)}</b><span>${esc(a.hint)}</span></div>`;
+    }
+    html += '</div>';
+  }
+  return html;
+}
+
+// Чем игрок играет чаще всего и с каким результатом, отдельно белыми и чёрными
+function openingStatsHtml(hist) {
+  const by = { w: new Map(), b: new Map() };
+  for (const h of hist) {
+    if (!h.moves?.length || !h.player || h.mode === 'local' || !h.outcome) continue;
+    const id = mainOpening(h.moves);
+    if (!id) continue;
+    const s = by[h.player].get(id) || { n: 0, win: 0, draw: 0, loss: 0 };
+    s.n++;
+    s[h.outcome]++;
+    by[h.player].set(id, s);
+  }
+  if (!by.w.size && !by.b.size) return '';
+  const name = (id) => ACHIEVEMENTS.find((a) => a.id === id)?.name || id;
+  let html = '<div class="section-title">Мои дебюты</div>';
+  for (const side of ['w', 'b']) {
+    const rows = [...by[side]].sort((a, b) => b[1].n - a[1].n).slice(0, 8);
+    if (!rows.length) continue;
+    html += `<div class="card"><table><tr><th>${side === 'w' ? 'Белыми' : 'Чёрными'}</th><th class="n">Игр</th><th class="n">В/Н/П</th><th class="n">Очки</th></tr>`
+      + rows.map(([id, s]) => `<tr><td>${esc(name(id))}</td><td class="n">${s.n}</td><td class="n"><span class="res-win">${s.win}</span>/${s.draw}/<span class="res-loss">${s.loss}</span></td><td class="n">${Math.round(((s.win + s.draw / 2) / s.n) * 100)}%</td></tr>`).join('')
+      + '</table></div>';
+  }
+  return html + '<p class="muted small-text">По партиям против ботов и импортированным с chess.com.</p>';
 }
 
 // ids: Set открытых дебютов; counts: Map id -> {count}
@@ -85,8 +126,8 @@ export function renderProfile() {
   el.innerHTML = profileHtml({
     name: cloud.me?.username || 'Вы',
     sub: cloud.me ? 'Профиль виден другим игрокам' : 'Без аккаунта: статистика только на этом устройстве',
-    rows: S.rowsFromHistory(hist), puzzleRating: pz.rating, puzzlesSolved: pz.solved, ranked: D.rankedRating(),
-  }) + D.rankedCard() + accountHtml() + achHtml(D.achievements().ids, D.achievements().counts)
+    rows: S.rowsFromHistory(hist), puzzleRating: pz.rating, puzzlesSolved: pz.solved, ranked: D.rankedRating(), streak: D.streak(),
+  }) + D.rankedCard() + accountHtml() + awardsHtml(D.awards()) + openingStatsHtml(hist) + achHtml(D.achievements().ids, D.achievements().counts)
     + '<div class="section-title">Последние партии</div><div id="my-games"></div>';
   gamesList($('my-games'), hist.filter((h) => h.moves?.length).slice(0, 30), null);
   wireAccount();
@@ -229,7 +270,7 @@ export async function openPerson(p) {
     friend: '<button data-act="remove">Удалить из друзей</button>',
   }[status];
   el.innerHTML = '<button class="link" id="pp-back">‹ Назад</button>'
-    + profileHtml({ name: p.username, sub: status === 'friend' ? 'Ваш друг' : 'Игрок', rows, puzzleRating: p.puzzle_rating, puzzlesSolved: p.puzzles_solved, ranked: p.ranked_rating })
+    + profileHtml({ name: p.username, sub: status === 'friend' ? 'Ваш друг' : 'Игрок', rows, puzzleRating: p.puzzle_rating, puzzlesSolved: p.puzzles_solved, ranked: p.ranked_rating, streak: Aw.liveStreak(p.app_data?.streak || {}) })
     + `<div class="row" id="pp-act">${btn}</div><div class="section-title">Партии</div><div id="pp-games"></div>`;
   $('pp-back').onclick = () => D.showTab(back);
   $('pp-act').onclick = async (e) => {
@@ -241,6 +282,7 @@ export async function openPerson(p) {
   if (status === 'friend') {
     gamesList($('pp-games'), games, p.username);
     const u = unlocked(games);
+    el.insertAdjacentHTML('beforeend', awardsHtml(Aw.earned(Aw.awardStats(games, p.app_data?.ranked?.peak, p.app_data?.streak))) + openingStatsHtml(games));
     el.insertAdjacentHTML('beforeend', achHtml(new Set(u.keys()), u, 'Считаются последние 50 партий.'));
   }
   else $('pp-games').innerHTML = '<p class="muted">Партии видны только друзьям.</p>';

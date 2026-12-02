@@ -118,6 +118,7 @@
     </section>
 
     <section id="scr-ranked" class="screen page" hidden></section>
+    <section id="scr-home" class="screen page" hidden></section>
 
     <section id="scr-more" class="screen page" hidden>
       <h1>Ещё</h1>
@@ -158,6 +159,13 @@
     </label>
     <label class="check"><input id="set-evalbar" type="checkbox"> Шкала оценки позиции</label>
     <label class="check"><input id="set-sound" type="checkbox"> Звук и вибрация</label>
+    <label class="check"><input id="set-premoves" type="checkbox"> Премувы: ход заранее, пока соперник думает</label>
+    <label class="field">Доска <select id="set-theme"></select></label>
+    <div id="set-custom" class="row" hidden>
+      <label class="field">Светлые клетки <input id="set-light" type="color"></label>
+      <label class="field">Тёмные клетки <input id="set-dark" type="color"></label>
+    </div>
+    <div class="theme-preview"></div>
 
     <p id="totals" class="muted"></p>
     <div class="row"><button id="btn-settings-close" class="primary">Готово</button></div>
@@ -188,6 +196,8 @@
       <p id="new-train-hint" class="muted small-text"></p>
       <div class="field">Соперник</div>
       <div id="bot-list" class="bots"></div>
+      <label class="field">Характер бота <select id="new-character"></select></label>
+      <p id="new-character-hint" class="muted small-text"></p>
       <button id="btn-bot-openings" class="small" style="width:100%;margin-top:10px"></button>
     </div>
     <p id="new-ranked" class="muted small-text" hidden></p>

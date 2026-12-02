@@ -401,3 +401,54 @@ test('двойник: книга из ходов игрока и уровень'
   assert.deepEqual(T.twinElo([], 1700), { elo: 1700, from: 'рейтинг' });
   assert.equal(T.twinElo([], null).elo, 1000);
 });
+
+test('характер бота выбирает ход по стилю среди почти равных', async () => {
+  const Ch = await import('../src/character.js');
+  const c = L.replay(['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Nf6']);
+  const pvs = [{ score: { cp: 40 }, uci: 'd2d3' }, { score: { cp: 30 }, uci: 'f3g5' }, { score: { cp: -300 }, uci: 'c4f7' }];
+  assert.equal(Ch.pickMove('normal', c, pvs, 1500), null);
+  assert.equal(Ch.pickMove('attacker', c, pvs, 2000), 'f3g5'); // ближе к королю, жертва на f7 слишком плоха
+  assert.equal(Ch.pickMove('positional', c, pvs, 2000), 'd2d3');
+});
+
+test('награды и дневная серия', async () => {
+  const Aw = await import('../src/awards.js');
+  const h = ['win', 'win', 'win', 'loss', 'win'].map((o) => ({ mode: 'stockfish', moves: ['e4'], outcome: o })).reverse();
+  const s = Aw.awardStats(h, 1350, { best: 7 });
+  assert.equal(s.winStreak, 3);
+  const got = Aw.earned(s);
+  assert.ok(got.has('div-gold') && got.has('div-platinum') && !got.has('div-diamond'));
+  assert.ok(got.has('win3') && !got.has('win5') && got.has('days7'));
+  let st = Aw.newStreak();
+  st = Aw.markDay(st, new Date(2026, 0, 30));
+  st = Aw.markDay(st, new Date(2026, 0, 31));
+  st = Aw.markDay(st, new Date(2026, 1, 1)); // через конец месяца
+  assert.equal(st.current, 3);
+  assert.equal(Aw.liveStreak(st, new Date(2026, 1, 2)), 3);
+  assert.equal(Aw.liveStreak(st, new Date(2026, 1, 3)), 0);
+  st = Aw.markDay(st, new Date(2026, 1, 5));
+  assert.equal(st.current, 1);
+  assert.equal(st.best, 3);
+});
+
+test('синхронизация: берём лучшее из телефона и аккаунта', async () => {
+  const S = await import('../src/sync.js');
+  const m = S.mergeAll(
+    { ranked: { rating: 1200, n: 10 }, openings: { italian: { learned: false, best: 2 } }, ach: { ruy: '2026-02-01' }, streak: { last: '2026-02-05', current: 2, best: 4 } },
+    { ranked: { rating: 1500, n: 30 }, openings: { italian: { learned: true, best: 3 }, french: { learned: true, best: 0 } }, ach: { ruy: '2026-01-01', french: '2026-01-02' }, streak: { last: '2026-02-03', current: 9, best: 9 } },
+  );
+  assert.equal(m.ranked.rating, 1500);
+  assert.deepEqual(m.openings.italian, { learned: true, best: 2 });
+  assert.equal(m.openings.french.learned, true);
+  assert.equal(m.ach.ruy, '2026-01-01');
+  assert.equal(m.streak.last, '2026-02-05');
+  assert.equal(m.streak.best, 9);
+  assert.equal(S.mergeAll({ ranked: { n: 1 } }, {}).ranked.n, 1);
+});
+
+test('главный дебют партии для статистики', async () => {
+  const A2 = await import('../src/achievements.js');
+  assert.equal(A2.mainOpening('e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6 Be3'.split(' ')), 'najdorf');
+  assert.equal(A2.mainOpening(['e4', 'e6', 'd4', 'd5', 'e5']), 'french-advance');
+  assert.equal(A2.mainOpening(['a3']), null);
+});

@@ -59,10 +59,10 @@ button.link { background: none; box-shadow: none; color: var(--muted); font-weig
 
 .board-row { display: flex; width: 100%; }
 #board { flex: 1; aspect-ratio: 1; }
-/* зелёная доска */
+/* доска: цвета клеток из темы, см. applyTheme в main.js */
 cg-board {
-  background-color: #ebecd0;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'%3E%3Cpath fill='%23739552' d='M1 0h1v1H1zM3 0h1v1H3zM5 0h1v1H5zM7 0h1v1H7zM0 1h1v1H0zM2 1h1v1H2zM4 1h1v1H4zM6 1h1v1H6zM1 2h1v1H1zM3 2h1v1H3zM5 2h1v1H5zM7 2h1v1H7zM0 3h1v1H0zM2 3h1v1H2zM4 3h1v1H4zM6 3h1v1H6zM1 4h1v1H1zM3 4h1v1H3zM5 4h1v1H5zM7 4h1v1H7zM0 5h1v1H0zM2 5h1v1H2zM4 5h1v1H4zM6 5h1v1H6zM1 6h1v1H1zM3 6h1v1H3zM5 6h1v1H5zM7 6h1v1H7zM0 7h1v1H0zM2 7h1v1H2zM4 7h1v1H4zM6 7h1v1H6z'/%3E%3C/svg%3E");
+  background-color: var(--sq-light, #ebecd0);
+  background-image: var(--board-img);
   background-size: 100% 100%;
 }
 cg-board square.last-move { background-color: rgba(255, 255, 51, .45); }
@@ -72,9 +72,9 @@ cg-board square.oc.move-dest { background: radial-gradient(transparent 0%, trans
 /* подписи полей контрастом к клетке, как в теме brown */
 .cg-wrap coords { font-size: 11px; font-weight: 700; opacity: 1; }
 .orientation-white .ranks :nth-child(even), .orientation-white .files :nth-child(even),
-.orientation-black .ranks :nth-child(odd), .orientation-black .files :nth-child(odd) { color: #739552; }
+.orientation-black .ranks :nth-child(odd), .orientation-black .files :nth-child(odd) { color: var(--sq-dark, #739552); }
 .orientation-white .ranks :nth-child(odd), .orientation-white .files :nth-child(odd),
-.orientation-black .ranks :nth-child(even), .orientation-black .files :nth-child(even) { color: #ebecd0; }
+.orientation-black .ranks :nth-child(even), .orientation-black .files :nth-child(even) { color: var(--sq-light, #ebecd0); }
 
 #evalbar { width: 16px; position: relative; background: #403d39; overflow: hidden; flex: none; }
 #evalfill { position: absolute; left: 0; right: 0; bottom: 0; height: 50%; background: #f0f0f0; transition: height .3s; }
@@ -271,3 +271,16 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
 .ladder-row.cur b { color: #fff; }
 .tag-cur { font-size: 12px; background: var(--accent); color: #fff; padding: 3px 8px; border-radius: 10px; }
 .ladder-row .grow, .rank-card .grow, .rank-head .grow { flex: 1; min-width: 0; }
+
+/* ---------- главный экран ---------- */
+.home-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.streak-chip { display: inline-flex; align-items: center; gap: 4px; padding: 6px 12px; border-radius: 16px; background: var(--panel); color: var(--muted); font-weight: 700; }
+.streak-chip.on { color: #ffb23f; }
+.home-continue { display: flex; flex-direction: column; align-items: flex-start; width: 100%; text-align: left; box-shadow: inset 3px 0 0 var(--accent); }
+.home-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.home-grid button { display: flex; flex-direction: column; align-items: flex-start; text-align: left; gap: 3px; padding: 14px; min-height: 76px; }
+.home-grid button > span:not(.div-badge):not(.grow), .home-grid .grow > span { font-size: 12px; font-weight: 400; opacity: .8; }
+.home-grid .home-wide { grid-column: 1 / -1; flex-direction: row; align-items: center; gap: 12px; }
+.home-wide .grow { display: flex; flex-direction: column; flex: 1; }
+.theme-preview { height: 26px; border-radius: 6px; margin: 4px 0 10px; background-color: var(--sq-light); background-image: var(--board-img); background-size: 100% 400%; }
+input[type=color] { width: 100%; height: 38px; border: 0; padding: 0; background: none; }

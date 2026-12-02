@@ -1,0 +1,38 @@
+// Слияние прогресса телефона и аккаунта: ничего не теряем, берём лучшее из двух.
+// data = {ranked, openings, ach, streak}
+
+const games = (r) => (r ? r.n ?? ((r.placed || 0) + (r.log?.length || 0)) : -1);
+export const mergeRanked = (a, b) => (games(b) > games(a) ? b : a);
+
+// прогресс дебютов: id -> {learned, best}
+export function mergeOpenings(a = {}, b = {}) {
+  const out = { ...a };
+  for (const [id, p] of Object.entries(b)) {
+    const q = out[id];
+    out[id] = q ? { learned: !!(q.learned || p.learned), best: Math.min(q.best ?? 99, p.best ?? 99) } : p;
+  }
+  return out;
+}
+
+// открытые дебюты: id -> дата первой партии
+export function mergeAch(a = {}, b = {}) {
+  const out = { ...a };
+  for (const [id, d] of Object.entries(b)) if (!out[id] || d < out[id]) out[id] = d;
+  return out;
+}
+
+export function mergeStreak(a, b) {
+  if (!a?.last) return b || a;
+  if (!b?.last) return a;
+  const later = b.last > a.last ? b : a.last > b.last ? a : { ...a, current: Math.max(a.current, b.current) };
+  return { ...later, best: Math.max(a.best || 0, b.best || 0, later.current) };
+}
+
+export function mergeAll(local, remote = {}) {
+  return {
+    ranked: mergeRanked(local.ranked, remote.ranked),
+    openings: mergeOpenings(local.openings, remote.openings),
+    ach: mergeAch(local.ach, remote.ach),
+    streak: mergeStreak(local.streak, remote.streak),
+  };
+}

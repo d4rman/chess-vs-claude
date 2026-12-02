@@ -4,12 +4,15 @@ import 'chessground/assets/chessground.cburnett.css';
 import './style.css';
 import { Chessground } from 'chessground';
 import { Chess } from 'chess.js';
-import { MODELS, DEFAULT_MODEL, CLAUDE_LEVELS, SF_LEVELS, BOTS, DEFAULT_BOT, ENGINE_URL, EVAL_MOVETIME, ANALYSIS_MOVETIME } from './config.js';
+import { MODELS, DEFAULT_MODEL, CLAUDE_LEVELS, SF_LEVELS, BOTS, DEFAULT_BOT, BOARD_THEMES, ENGINE_URL, EVAL_MOVETIME, ANALYSIS_MOVETIME } from './config.js';
 import { OPENINGS } from './openings.js';
 import * as Coach from './coach.js';
 import * as Clock from './clock.js';
 import * as Rk from './ranked.js';
 import * as Twin from './twin.js';
+import * as Ch from './character.js';
+import * as Aw from './awards.js';
+import * as Sync from './sync.js';
 import * as L from './logic.js';
 import * as R from './review.js';
 import { callClaude, ApiError } from './claude.js';
@@ -19,11 +22,11 @@ import * as P from './puzzles.js';
 import { parseImportedPgn, fetchChesscomGames } from './importgame.js';
 import * as cloud from './cloud.js';
 import { initSocial, renderProfile, renderFriends } from './social.js';
-import { initOpenings, showList as showOpenings } from './openings-ui.js';
+import { initOpenings, showList as showOpenings, setProgress } from './openings-ui.js';
 import * as A from './achievements.js';
 
 const $ = (id) => document.getElementById(id);
-const K = { key: 'chess.apiKey', settings: 'chess.settings', game: 'chess.game', history: 'chess.history', totals: 'chess.totals', puzzles: 'chess.puzzles', pzGame: 'chess.pzgame', ach: 'chess.ach', ranked: 'chess.ranked' };
+const K = { key: 'chess.apiKey', settings: 'chess.settings', game: 'chess.game', history: 'chess.history', totals: 'chess.totals', puzzles: 'chess.puzzles', pzGame: 'chess.pzgame', ach: 'chess.ach', ranked: 'chess.ranked', streak: 'chess.streak', openings: 'chess.openings' };
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 
@@ -31,11 +34,30 @@ let apiKey = localStorage.getItem(K.key) || '';
 const settings = {
   claudeComments: true, sfComments: false, commentModel: DEFAULT_MODEL, evalBar: true, sound: true,
   chesscomUser: '', mode: 'stockfish', model: DEFAULT_MODEL, claudeLevel: 'normal', sfLevel: 'medium', elo: 1800, color: 'w',
-  bot: DEFAULT_BOT, kind: 'play', train: 'italian', botOpenings: [], time: 'none', localW: '', localB: '',
+  bot: DEFAULT_BOT, kind: 'play', train: 'italian', botOpenings: [], time: 'none', localW: '', localB: '', character: 'normal', premoves: true,
+  theme: { preset: 'green', light: '#ebecd0', dark: '#739552' },
   ...load(K.settings, {}),
 };
 let totals = load(K.totals, { in: 0, out: 0, cost: 0 });
 let ranked = { ...Rk.newState(), ...load(K.ranked, {}) };
+let streak = { ...Aw.newStreak(), ...load(K.streak, {}) };
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+// ---------- тема доски ----------
+function applyTheme() {
+  const t = settings.theme || {};
+  const p = BOARD_THEMES[t.preset] || BOARD_THEMES.green;
+  const light = t.preset === 'custom' ? t.light : p.light;
+  const dark = t.preset === 'custom' ? t.dark : p.dark;
+  let d = '';
+  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) if ((x + y) % 2) d += `M${x} ${y}h1v1H${x}z`;
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'><path fill='${dark}' d='${d}'/></svg>`;
+  const s = document.documentElement.style;
+  s.setProperty('--sq-light', light);
+  s.setProperty('--sq-dark', dark);
+  s.setProperty('--board-img', `url("data:image/svg+xml,${encodeURIComponent(svg)}")`);
+}
+applyTheme();
 let game = load(K.game, null);
 if (game?.mode === 'puzzle') { save(K.pzGame, game); game = null; localStorage.removeItem(K.game); } // до версии с вкладками
 let boardTab = 'game'; // что на доске: партия или задача, у каждой свой слот в localStorage
@@ -68,7 +90,7 @@ const cg = Chessground($('board'), {
   animation: { duration: 200 },
   highlight: { lastMove: true, check: true },
   movable: { free: false, showDests: true, events: { after: onUserMove } },
-  premovable: { enabled: false },
+  premovable: { enabled: settings.premoves },
   draggable: { showGhost: true },
   drawable: { enabled: false },
 });
@@ -119,7 +141,7 @@ function render() {
   $('sub-top').textContent = review ? review.sub
     : puzzle ? (g.result ? '' : `Найдите ход за ${g.player === 'w' ? 'белых' : 'чёрных'}`)
     : local ? localOp(g, side === 'w' ? 'b' : 'w')
-    : `Вы играете ${L.colorRu(g.player)}${g.ranked ? (g.ranked.placement ? ' · калибровка' : ' · рейтинговая') : g.twin ? ' · против себя' : ''}${g.training ? ` · тренировка: ${openingOf(g.training)?.name}` : ''}`;
+    : `Вы играете ${L.colorRu(g.player)}${g.ranked ? (g.ranked.placement ? ' · калибровка' : ' · рейтинговая') : g.twin ? ' · против себя' : ''}${g.character && g.character !== 'normal' ? ' · ' + Ch.CHARACTERS[g.character].label.toLowerCase() : ''}${g.training ? ` · тренировка: ${openingOf(g.training)?.name}` : ''}`;
   $('ava-top').textContent = review ? (review.opp[0] || '?').toUpperCase() : local ? (side === 'w' ? 'Ч' : 'Б') : g.ranked ? g.ranked.name[0] : g.twin ? 'Я' : g.bot ? BOTS[g.bot].name[0] : { claude: 'C', stockfish: '♞', puzzle: '♔' }[g.mode];
   const meName = local ? (side === 'w' ? 'Белые' : 'Чёрные') : review?.me || cloud.me?.username || 'Вы';
   $('me-name').textContent = meName;
@@ -418,6 +440,7 @@ async function maybeAiTurn() {
     busy = false;
     if (r.comment !== undefined) game.comment = r.comment ? { text: r.comment, random: !!r.random } : null;
     applyMove(r.san);
+    if (!game.result && cg.state.premovable.current) cg.playPremove(); // ход, сделанный заранее
     if (game.mode === 'stockfish' && !game.result) commentate(game.id);
   } catch (e) {
     if (my !== token) return;
@@ -479,12 +502,15 @@ async function engineMove(chess) {
   const bot = game.botCfg || (game.bot ? BOTS[game.bot] : null);
   if (bot && Math.random() < bot.random) { await sleep(bot.movetime + 200); return { san: randomMove(chess) }; }
   const lv = bot || SF_LEVELS[game.level];
+  const ch = game.character && game.character !== 'normal' ? game.character : null;
   const r = await engine.search(chess.fen(), {
     skill: lv.skill ?? 20,
     elo: bot ? bot.uciElo || null : game.level === 'elo' ? game.elo : null,
     movetime: game.clock ? Math.min(lv.movetime, Math.max(50, game.clock[chess.turn()] / 40)) : lv.movetime, // в блице бот не сжигает время
+    multipv: ch ? 4 : 1,
   });
-  const m = r.uci && chess.moves({ verbose: true }).find((x) => x.from + x.to + (x.promotion || '') === r.uci);
+  const uci = (ch && Ch.pickMove(ch, chess, r.pvs, game.ranked?.elo || (game.bot ? BOTS[game.bot].elo : 2000))) || r.uci;
+  const m = uci && chess.moves({ verbose: true }).find((x) => x.from + x.to + (x.promotion || '') === uci);
   if (!m) throw new Error(`Stockfish вернул странный ход: ${r.uci}`);
   return { san: m.san };
 }
@@ -498,6 +524,7 @@ function rate(score) {
   if (score) { pz.solved++; pz.streak++; } else { pz.failed++; pz.streak = 0; }
   savePz();
   cloud.savePuzzles(pz.rating, pz.solved).catch(() => {});
+  markActive();
 }
 
 // Первая ошибка, подсказка или показ решения: задача не засчитана
@@ -651,6 +678,7 @@ async function commentate(gid) {
 
 // ---------- партия ----------
 function newGame() {
+  cg.cancelPremove();
   const isRanked = settings.mode === 'ranked';
   const isTwin = settings.mode === 'twin';
   const twinLv = isTwin ? Twin.twinElo(load(K.history, []), ranked.rating) : null;
@@ -662,6 +690,7 @@ function newGame() {
     date: new Date().toISOString(),
     mode: isRanked || isTwin ? 'stockfish' : settings.mode,
     ranked: isRanked ? { elo: oppElo, name: Rk.randomName(), placement: ranked.rating == null } : null,
+    character: isRanked ? Object.keys(Ch.CHARACTERS)[Math.floor(Math.random() * 4)] : settings.mode === 'stockfish' ? settings.character : null,
     twin: isTwin ? { elo: twinLv.elo, name: `${cloud.me?.username || 'Ты'} · двойник` } : null,
     botCfg: isRanked ? Rk.botFor(oppElo) : isTwin ? Rk.botFor(twinLv.elo) : null,
     model: settings.model,
@@ -695,6 +724,7 @@ function undo() {
   if (nm.length === game.moves.length) return;
   game.moves = nm;
   game.comment = null;
+  cg.cancelPremove();
   token++;
   busy = false;
   viewPly = null;
@@ -728,8 +758,17 @@ const pgnOf = (g) => {
   return L.buildPgn(g, g.player === 'w' ? me : opp, g.player === 'w' ? opp : me);
 };
 
+// День засчитан в серию; прогресс уходит в аккаунт
+function markActive() {
+  streak = Aw.markDay(streak);
+  save(K.streak, streak);
+  pushSync();
+}
+const awardsNow = () => Aw.earned(Aw.awardStats(load(K.history, []), ranked.peak, streak));
+
 function finish() {
   if (!game.recorded) {
+    const awBefore = awardsNow();
     const hist = load(K.history, []);
     const entry = {
       id: game.id, date: game.date, mode: game.mode, opponent: opponentLabel(game),
@@ -744,12 +783,15 @@ function finish() {
       ranked = Rk.applyResult(ranked, game.ranked.elo, { win: 1, draw: 0.5, loss: 0 }[outcome(game)]);
       save(K.ranked, ranked);
       cloud.saveRanked(ranked.rating).catch(() => {});
+      pushSync();
       game.rankedResult = { ...ranked.log[0], placed: ranked.placed, rating: ranked.rating };
     }
     game.newAch = A.countsForAchievements(entry) ? A.openingsIn(entry.moves, entry.player).filter((id) => !achStore[id]) : [];
     save(K.history, hist.slice(0, 300));
     syncAch(hist);
     syncHistory();
+    markActive();
+    game.newAwards = [...awardsNow()].filter((id) => !awBefore.has(id));
     game.recorded = true;
     persist();
   }
@@ -763,7 +805,8 @@ function showResult() {
   $('btn-analyze').textContent = game.analysis ? 'Открыть разбор' : 'Разбор партии';
   $('btn-analyze').hidden = game.moves.length === 0;
   $('btn-analyze').disabled = false;
-  const names = (game.newAch || []).map((id) => A.ACHIEVEMENTS.find((a) => a.id === id)?.name).filter(Boolean);
+  const names = [...(game.newAwards || []).map((id) => Aw.AWARDS.find((a) => a.id === id)?.name),
+    ...(game.newAch || []).map((id) => A.ACHIEVEMENTS.find((a) => a.id === id)?.name)].filter(Boolean);
   $('result-ach').hidden = !names.length;
   $('result-ach').textContent = (names.length > 1 ? 'Новые достижения: ' : 'Новое достижение: ') + names.join(', ');
   const rr = game.rankedResult;
@@ -887,6 +930,11 @@ function renderSettings() {
   $('set-sf-comments').checked = settings.sfComments;
   $('set-evalbar').checked = settings.evalBar;
   $('set-sound').checked = settings.sound;
+  $('set-premoves').checked = settings.premoves;
+  fillSelect($('set-theme'), BOARD_THEMES, settings.theme.preset);
+  $('set-custom').hidden = settings.theme.preset !== 'custom';
+  $('set-light').value = settings.theme.light;
+  $('set-dark').value = settings.theme.dark;
   fillSelect($('set-comment-model'), MODELS, settings.commentModel);
   $('totals').textContent = `За всё время: ${totals.in} ток. вход, ${totals.out} ток. выход, ≈ $${totals.cost.toFixed(4)}`;
 }
@@ -911,6 +959,25 @@ $('set-comment-model').onchange = (e) => { settings.commentModel = e.target.valu
 $('set-sound').onchange = (e) => { settings.sound = e.target.checked; saveSettings(); };
 $('set-evalbar').onchange = (e) => { settings.evalBar = e.target.checked; saveSettings(); render(); updateEval(); };
 $('btn-settings-close').onclick = () => $('dlg-settings').close();
+$('set-premoves').onchange = (e) => {
+  settings.premoves = e.target.checked;
+  saveSettings();
+  cg.set({ premovable: { enabled: settings.premoves } });
+  if (!settings.premoves) cg.cancelPremove();
+};
+$('set-theme').onchange = (e) => {
+  const v = e.target.value;
+  const p = BOARD_THEMES[settings.theme.preset];
+  // «Свои цвета» начинаются с текущей темы
+  settings.theme = v === 'custom' && p?.light ? { preset: v, light: p.light, dark: p.dark } : { ...settings.theme, preset: v };
+  saveSettings();
+  applyTheme();
+  renderSettings();
+};
+for (const k of ['light', 'dark']) {
+  $('set-' + k).oninput = (e) => { settings.theme[k] = e.target.value; applyTheme(); };
+  $('set-' + k).onchange = () => saveSettings();
+}
 
 // ---------- новая партия ----------
 function renderNewGame() {
@@ -930,7 +997,7 @@ function renderNewGame() {
   }
   $('new-ranked').textContent = ranked.rating == null
     ? `Калибровка: сыграно ${ranked.placed} из ${Rk.PLACEMENT}. Первые ${Rk.PLACEMENT} партий определяют твой рейтинг, соперник подбирается по результатам. Цвет случайный, без подсказок и отмены ходов.`
-    : `Твой рейтинг ${ranked.rating}, ${Rk.divisionOf(ranked.rating).label}. Соперник примерно твоего уровня. Цвет случайный, без подсказок и отмены ходов. Если бросить партию, засчитается поражение.`;
+    : `Твой рейтинг ${ranked.rating}, ${Rk.divisionOf(ranked.rating).label}. Соперник примерно твоего уровня. Характер бота и цвет случайные, без подсказок и отмены ходов. Если бросить партию, засчитается поражение.`;
   $('new-local').hidden = settings.mode !== 'local';
   $('new-time-wrap').hidden = !['stockfish', 'local', 'ranked', 'twin'].includes(settings.mode);
   $('new-pz').hidden = settings.mode !== 'puzzle';
@@ -947,12 +1014,14 @@ function renderNewGame() {
   $('new-train-hint').textContent = o ? `Играешь ${o.side === 'w' ? 'белыми' : 'чёрными'}. Пока партия идёт по теории, подсказываю ходы дебюта, потом до конца партии советы движка. В достижения не идёт.` : '';
   $('bot-list').innerHTML = Object.entries(BOTS).map(([id, b]) => `<button data-bot="${id}" class="bot${id === settings.bot ? ' on' : ''}">
       <span class="ava">${b.name[0]}</span><span class="grow"><b>${b.name}</b><span class="tag">≈ ${b.elo} Elo · ${b.about}</span></span></button>`).join('');
+  $('new-character-hint').textContent = Ch.CHARACTERS[settings.character]?.about || '';
   const n = settings.botOpenings.length;
   $('btn-bot-openings').textContent = n ? `Дебюты бота: выбрано ${n}` : 'Дебюты бота: любые (выбрать)';
 }
 function openNewGame() {
   fillSelect($('new-model'), MODELS, settings.model);
   fillSelect($('new-claude-level'), CLAUDE_LEVELS, settings.claudeLevel);
+  fillSelect($('new-character'), Ch.CHARACTERS, settings.character);
   $('new-train').innerHTML = ['w', 'b'].map((side) => `<optgroup label="${side === 'w' ? 'За белых' : 'За чёрных'}">${OPENINGS.filter((o) => o.side === side).map((o) => `<option value="${o.id}">${o.name}</option>`).join('')}</optgroup>`).join('');
   $('new-train').value = settings.train;
   for (const s of ['w', 'b']) {
@@ -973,6 +1042,7 @@ $('new-train').onchange = (e) => { settings.train = e.target.value; renderNewGam
 $('new-local-w').onchange = (e) => { settings.localW = e.target.value; };
 $('new-local-b').onchange = (e) => { settings.localB = e.target.value; };
 $('new-time').onchange = (e) => { settings.time = e.target.value; };
+$('new-character').onchange = (e) => { settings.character = e.target.value; renderNewGame(); };
 $('bot-list').onclick = (e) => { const v = e.target.closest('[data-bot]')?.dataset.bot; if (v) { settings.bot = v; renderNewGame(); } };
 $('btn-bot-openings').onclick = () => {
   $('botop-list').innerHTML = ['w', 'b'].map((side) => `<div class="ach-group">${side === 'w' ? 'Дебюты белых' : 'Дебюты чёрных'}</div>`
@@ -1154,17 +1224,19 @@ function showScreen(name) {
 
 // t: game | puzzle | profile | friends | more | person; load = подгрузить слот партии/задачи на доску
 function showTab(t, load = true) {
-  const tabOf = { person: 'friends', openings: 'more', opening: 'more', ranked: 'profile' };
+  const tabOf = { person: 'friends', openings: 'more', opening: 'more', ranked: 'profile', home: 'game' };
   for (const b of $('tabs').children) b.classList.toggle('on', b.dataset.tab === (tabOf[t] || t));
   const board = t === 'game' || t === 'puzzle';
   showScreen(board ? 'game' : t);
   if (t === 'profile') renderProfile();
   if (t === 'ranked') renderRanked();
+  if (t === 'home') renderHome();
   if (t === 'friends') renderFriends();
   if (board && load && (t !== boardTab || review)) switchBoard(t);
 }
 
 function switchBoard(t) {
+  cg.cancelPremove();
   boardTab = t;
   review = null;
   token++;
@@ -1180,7 +1252,7 @@ function switchBoard(t) {
   if (!game.result) maybeAiTurn();
 }
 
-$('tabs').onclick = (e) => { const t = e.target.closest('[data-tab]')?.dataset.tab; if (t) showTab(t); };
+$('tabs').onclick = (e) => { const t = e.target.closest('[data-tab]')?.dataset.tab; if (t) showTab(t === 'game' ? 'home' : t); };
 
 // Неотправленные партии уходят в аккаунт; synced ставится только после ответа сервера
 async function syncHistory() {
@@ -1196,9 +1268,67 @@ async function syncHistory() {
   }
 }
 
-initOpenings({ showTab, sound: () => settings.sound });
+initOpenings({ showTab, sound: () => settings.sound, changed: () => pushSync() });
 $('btn-more-openings').onclick = showOpenings;
 $('btn-more-ranked').onclick = () => showTab('ranked');
+
+// ---------- главный экран ----------
+const daysWord = (n) => (n % 10 === 1 && n % 100 !== 11 ? 'день' : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? 'дня' : 'дней');
+function renderHome() {
+  const g = load(K.game, null);
+  const live = g && !g.result && g.moves?.length;
+  const d = ranked.rating != null ? Rk.divisionOf(ranked.rating) : null;
+  const st = Aw.liveStreak(streak);
+  const today = Aw.playedToday(streak);
+  const flame = '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M12 2c1 4 5 6 5 11a5 5 0 0 1-10 0c0-2 1-3.5 2-4.5 0 2 1 3 2 3 0-4-1-6 1-9.5z"/></svg>';
+  $('scr-home').innerHTML = `<div class="home-head"><h1>Шахматы</h1>
+      <span class="streak-chip${today ? ' on' : ''}">${flame} ${st} ${daysWord(st)}</span></div>
+    ${today ? '' : `<p class="muted small-text">${st ? 'Сыграй партию или реши задачу сегодня, чтобы серия не прервалась.' : 'Сыграй партию или реши задачу, чтобы начать серию дней.'}</p>`}
+    ${live ? `<button class="card home-continue" data-go="continue"><b>Продолжить партию</b><span class="muted small-text">${esc(opponentLabel(g))} · ход ${Math.ceil(g.moves.length / 2)}</span></button>` : ''}
+    <div class="home-grid">
+      <button data-go="ranked" class="home-wide"><span class="div-badge" style="--c:${d ? d.color : '#666'}">${d ? d.name[0] : '?'}</span>
+        <span class="grow"><b>Рейтинговая</b><span>${d ? `${d.label} · ${ranked.rating}` : `калибровка ${ranked.placed} из ${Rk.PLACEMENT}`}</span></span></button>
+      <button data-go="stockfish"><b>С ботом</b><span>боты с характером, тренировка дебюта</span></button>
+      <button data-go="twin"><b>Против себя</b><span>двойник из твоих партий</span></button>
+      <button data-go="local"><b>Вдвоём</b><span>на одном телефоне</span></button>
+      <button data-go="claude"><b>Против Claude</b><span>нужен ключ API</span></button>
+      <button data-go="puzzle"><b>Задачи</b><span>рейтинг ${pz.rating}</span></button>
+      <button data-go="openings"><b>Дебюты</b><span>дебюты и гамбиты, тренировка</span></button>
+    </div>`;
+}
+$('scr-home').onclick = (e) => {
+  const v = e.target.closest('[data-go]')?.dataset.go;
+  if (!v) return;
+  if (v === 'continue') return showTab('game');
+  if (v === 'puzzle') return showTab('puzzle');
+  if (v === 'openings') return showOpenings();
+  settings.mode = v;
+  saveSettings();
+  showTab('game');
+  if (!$('dlg-new').open) $('btn-new').click();
+};
+
+// ---------- прогресс в аккаунте ----------
+const syncData = () => ({ ranked, openings: load(K.openings, {}), ach: { ...achStore }, streak });
+let syncTimer = 0;
+function pushSync() {
+  if (!cloud.me) return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => cloud.saveAppData(syncData()).catch(() => {}), 1500);
+}
+// При входе: сливаем телефон и аккаунт, ничего не теряя
+function pullSync() {
+  const remote = cloud.me.app_data || {};
+  const m = Sync.mergeAll(syncData(), remote);
+  ranked = { ...Rk.newState(), ...m.ranked };
+  save(K.ranked, ranked);
+  setProgress(m.openings);
+  Object.assign(achStore, m.ach);
+  save(K.ach, achStore);
+  streak = { ...Aw.newStreak(), ...m.streak };
+  save(K.streak, streak);
+  if (JSON.stringify(m) !== JSON.stringify(remote)) pushSync();
+}
 
 // ---------- рейтинг и дивизионы ----------
 function rankResultText(rr) {
@@ -1284,6 +1414,8 @@ syncAch(load(K.history, []));
 
 initSocial({
   rankedCard,
+  awards: awardsNow,
+  streak: () => Aw.liveStreak(streak),
   rankedRating: () => ranked.rating,
   achievements: () => ({ ids: new Set(Object.keys(achStore)), counts: A.unlocked(load(K.history, [])) }),
   history: () => load(K.history, []),
@@ -1299,19 +1431,18 @@ cloud.init(() => {
       else cloud.savePuzzles(pz.rating, pz.solved).catch(() => {});
     }
     syncHistory();
+    pullSync();
     if (ranked.rating != null && cloud.me.ranked_rating !== ranked.rating) cloud.saveRanked(ranked.rating).catch(() => {});
   }
   if (!$('scr-profile').hidden) renderProfile();
   if (!$('scr-friends').hidden) renderFriends();
+  if (!$('scr-home').hidden) renderHome();
   if (game) render();
 });
 
-showTab('game', false);
+showTab('home');
+render();
 if (game) {
-  render();
   updateEval();
   if (!game.result) maybeAiTurn();
-} else {
-  render();
-  openNewGame();
 }

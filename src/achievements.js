@@ -106,6 +106,27 @@ export function openingsIn(moves, player) {
     .map((a) => a.id);
 }
 
+// Самый конкретный дебют партии, чей бы ни был выбор (для статистики): id самого длинного совпавшего варианта
+let depths = null;
+export function mainOpening(moves) {
+  if (!depths) {
+    depths = ACHIEVEMENTS.flatMap((a) => a.lines.map((l) => {
+      const c = new Chess();
+      for (const m of l.split(' ')) c.move(m);
+      return { id: a.id, key: key(c.fen()), plies: l.split(' ').length };
+    }));
+  }
+  const seen = new Set();
+  const c = new Chess();
+  for (const m of moves.slice(0, SCAN_PLIES)) {
+    try { c.move(m); } catch { break; }
+    seen.add(key(c.fen()));
+  }
+  let best = null;
+  for (const d of depths) if (seen.has(d.key) && (!best || d.plies > best.plies)) best = d;
+  return best?.id || null;
+}
+
 // тренировка дебюта с подсказками не засчитывается
 export const countsForAchievements = (h) => (h.mode === 'claude' || h.mode === 'stockfish') && !h.training && h.moves?.length && h.player;
 

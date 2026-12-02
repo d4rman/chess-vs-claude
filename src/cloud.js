@@ -89,6 +89,13 @@ export async function saveRanked(rating) {
   if (!me || rating == null) return;
   ok(await sb.from('profiles').update({ ranked_rating: rating }).eq('id', me.id));
 }
+// Прогресс (рейтинг, дебюты, достижения, серия) одним полем; колонка из supabase/progress.sql
+export async function saveAppData(data) {
+  if (!me) return;
+  ok(await sb.from('profiles').update({ app_data: data }).eq('id', me.id));
+  me.app_data = data;
+}
+
 // Место в мировом рейтинге: сколько игроков выше + 1
 export async function worldPlace(rating) {
   const { count, error } = await sb.from('profiles').select('id', { count: 'exact', head: true }).gt('ranked_rating', rating);

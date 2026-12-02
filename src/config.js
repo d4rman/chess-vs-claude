@@ -80,3 +80,15 @@ export const BOTS = {
   zero: { name: 'Zero', elo: 3000, about: 'Полная сила движка', skill: 20, movetime: 2000, random: 0 },
 };
 export const DEFAULT_BOT = 'gena';
+
+// Цвета клеток доски: светлые и тёмные
+export const BOARD_THEMES = {
+  green: { label: 'Зелёная', light: '#ebecd0', dark: '#739552' },
+  brown: { label: 'Коричневая', light: '#f0d9b5', dark: '#b58863' },
+  blue: { label: 'Синяя', light: '#dee3e6', dark: '#8ca2ad' },
+  purple: { label: 'Фиолетовая', light: '#efefef', dark: '#8877b7' },
+  wood: { label: 'Дерево', light: '#e8c99b', dark: '#a26e3b' },
+  coral: { label: 'Коралл', light: '#f4e4d6', dark: '#d0806f' },
+  night: { label: 'Ночная', light: '#9aa4b1', dark: '#4b5563' },
+  custom: { label: 'Свои цвета' },
+};

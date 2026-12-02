@@ -8,6 +8,7 @@ create table public.profiles (
   puzzle_rating int not null default 1500,
   puzzles_solved int not null default 0,
   ranked_rating int check (ranked_rating >= 100),
+  app_data jsonb,
   created_at timestamptz not null default now()
 );
 create unique index profiles_username_lower on public.profiles (lower(username));
@@ -73,7 +74,7 @@ alter table public.games enable row level security;
 
 revoke all on public.profiles, public.friendships, public.games from anon, authenticated;
 grant select on public.profiles to anon, authenticated;
-grant update (username, puzzle_rating, puzzles_solved, ranked_rating) on public.profiles to authenticated;
+grant update (username, puzzle_rating, puzzles_solved, ranked_rating, app_data) on public.profiles to authenticated;
 grant select, insert, delete on public.friendships to authenticated;
 grant update (status) on public.friendships to authenticated;
 grant select, insert, update, delete on public.games to authenticated;

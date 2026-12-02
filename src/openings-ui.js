@@ -7,9 +7,15 @@ import { moveFeedback } from './feedback.js';
 const $ = (id) => document.getElementById(id);
 const KEY = 'chess.openings';
 const progress = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })();
-const saveProgress = () => localStorage.setItem(KEY, JSON.stringify(progress));
+const saveProgress = () => { localStorage.setItem(KEY, JSON.stringify(progress)); D?.changed?.(); };
+// после слияния с аккаунтом
+export function setProgress(p) {
+  for (const k of Object.keys(progress)) delete progress[k];
+  Object.assign(progress, p);
+  localStorage.setItem(KEY, JSON.stringify(progress));
+}
 
-let D; // {showTab(t), sound()}
+let D; // {showTab(t), sound(), changed()}
 let cg = null;
 let op = null; // открытый дебют
 let sans = [];
