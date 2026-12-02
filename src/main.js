@@ -14,6 +14,7 @@ import * as P from './puzzles.js';
 import { parseImportedPgn, fetchChesscomGames } from './importgame.js';
 import * as cloud from './cloud.js';
 import { initSocial, renderProfile, renderFriends } from './social.js';
+import { initOpenings, showList as showOpenings } from './openings-ui.js';
 
 const $ = (id) => document.getElementById(id);
 const K = { key: 'chess.apiKey', settings: 'chess.settings', game: 'chess.game', history: 'chess.history', totals: 'chess.totals', puzzles: 'chess.puzzles', pzGame: 'chess.pzgame' };
@@ -942,7 +943,8 @@ function showScreen(name) {
 
 // t: game | puzzle | profile | friends | more | person; load = подгрузить слот партии/задачи на доску
 function showTab(t, load = true) {
-  for (const b of $('tabs').children) b.classList.toggle('on', b.dataset.tab === (t === 'person' ? 'friends' : t));
+  const tabOf = { person: 'friends', openings: 'more', opening: 'more' };
+  for (const b of $('tabs').children) b.classList.toggle('on', b.dataset.tab === (tabOf[t] || t));
   const board = t === 'game' || t === 'puzzle';
   showScreen(board ? 'game' : t);
   if (t === 'profile') renderProfile();
@@ -981,6 +983,9 @@ async function syncHistory() {
     console.warn('Синхронизация не удалась:', e.message);
   }
 }
+
+initOpenings({ showTab, sound: () => settings.sound });
+$('btn-more-openings').onclick = showOpenings;
 
 initSocial({
   history: () => load(K.history, []),

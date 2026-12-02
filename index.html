@@ -87,9 +87,38 @@
 
     <section id="scr-person" class="screen page" hidden></section>
 
+    <section id="scr-openings" class="screen page" hidden>
+      <button class="link" id="op-list-back">‹ Ещё</button>
+      <h1>Дебюты</h1>
+      <div class="seg" id="op-filter">
+        <button data-v="all">Все</button>
+        <button data-v="w">Белые</button>
+        <button data-v="b">Чёрные</button>
+        <button data-v="gambit">Гамбиты</button>
+      </div>
+      <div id="op-list"></div>
+    </section>
+
+    <section id="scr-opening" class="screen page" hidden>
+      <button class="link" id="op-back">‹ Дебюты</button>
+      <h1 id="op-name"></h1>
+      <p id="op-about" class="muted small-text"></p>
+      <div id="op-board"></div>
+      <div id="op-note" class="card"></div>
+      <div class="nav op-nav">
+        <button id="op-first" aria-label="В начало">&laquo;</button>
+        <button id="op-prev" aria-label="Ход назад">&lsaquo;</button>
+        <button id="op-next" aria-label="Ход вперёд">&rsaquo;</button>
+        <button id="op-last" aria-label="В конец">&raquo;</button>
+      </div>
+      <div class="row"><button id="op-train" class="primary">Тренировать</button></div>
+      <ol id="op-moves"></ol>
+    </section>
+
     <section id="scr-more" class="screen page" hidden>
       <h1>Ещё</h1>
       <div class="menu">
+        <button id="btn-more-openings"><b>Дебюты</b><span class="muted">20 дебютов за белых и чёрных: просмотр и тренировка</span></button>
         <button id="btn-more-import"><b>Разбор партии с chess.com</b><span class="muted">По нику или вставкой PGN, бесплатно</span></button>
         <button id="btn-history"><b>История партий</b><span class="muted">Все партии, PGN и разборы</span></button>
         <button id="btn-settings"><b>Настройки</b><span class="muted">Ключ Claude, звук, шкала оценки</span></button>

@@ -249,3 +249,20 @@ test('статистика профиля: партии против ботов 
   assert.deepEqual(s.groups.map((g) => g.label), ['chess.com', 'Claude · Haiku 5.5', 'Stockfish · Средний']);
   assert.equal(S.summarize([{ mode: 'claude', grp: 'Opus 5.5', outcome: 'draw', n: '4' }]).bots.draw, 4); // count с сервера строкой
 });
+
+import { OPENINGS } from '../src/openings.js';
+
+test('дебюты: все варианты легальны, SAN каноничный, пояснения в пределах варианта', () => {
+  const ids = new Set();
+  for (const o of OPENINGS) {
+    assert.ok(!ids.has(o.id), o.id);
+    ids.add(o.id);
+    assert.ok(['w', 'b'].includes(o.side), o.id);
+    const moves = o.moves.split(' ');
+    const c = new Chess();
+    for (const m of moves) assert.doesNotThrow(() => c.move(m), `${o.id}: ${m}`);
+    assert.deepEqual(c.history(), moves, o.id); // ровно та запись, что покажем
+    for (const k of Object.keys(o.notes)) assert.ok(+k >= 1 && +k <= moves.length, `${o.id}: note ${k}`);
+  }
+  assert.ok(OPENINGS.length >= 20);
+});
