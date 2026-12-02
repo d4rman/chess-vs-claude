@@ -4,7 +4,7 @@ import 'chessground/assets/chessground.cburnett.css';
 import './style.css';
 import { Chessground } from 'chessground';
 import { Chess } from 'chess.js';
-import { MODELS, DEFAULT_MODEL, CLAUDE_LEVELS, SF_LEVELS, BOTS, DEFAULT_BOT, BOARD_THEMES, ENGINE_URL, EVAL_MOVETIME, ANALYSIS_MOVETIME } from './config.js';
+import { MODELS, DEFAULT_MODEL, CLAUDE_LEVELS, SF_LEVELS, BOTS, DEFAULT_BOT, BOARD_THEMES, PIECE_SETS, ENGINE_URL, EVAL_MOVETIME, ANALYSIS_MOVETIME } from './config.js';
 import { OPENINGS } from './openings.js';
 import * as Coach from './coach.js';
 import * as Clock from './clock.js';
@@ -36,6 +36,7 @@ const settings = {
   chesscomUser: '', mode: 'stockfish', model: DEFAULT_MODEL, claudeLevel: 'normal', sfLevel: 'medium', elo: 1800, color: 'w',
   bot: DEFAULT_BOT, kind: 'play', train: 'italian', botOpenings: [], time: 'none', localW: '', localB: '', character: 'normal', premoves: true,
   theme: { preset: 'green', light: '#ebecd0', dark: '#739552' },
+  pieces: 'cburnett',
   ...load(K.settings, {}),
 };
 let totals = load(K.totals, { in: 0, out: 0, cost: 0 });
@@ -58,6 +59,18 @@ function applyTheme() {
   s.setProperty('--board-img', `url("data:image/svg+xml,${encodeURIComponent(svg)}")`);
 }
 applyTheme();
+
+function applyPieces() {
+  let el = document.getElementById('piece-css');
+  if (!el) { el = document.createElement('style'); el.id = 'piece-css'; document.head.append(el); }
+  const set = PIECE_SETS[settings.pieces] ? settings.pieces : 'cburnett';
+  if (set === 'cburnett') { el.textContent = ''; return; }
+  const roles = { pawn: 'P', knight: 'N', bishop: 'B', rook: 'R', queen: 'Q', king: 'K' };
+  const base = `${import.meta.env.BASE_URL}pieces/${set}/`;
+  el.textContent = Object.entries(roles).flatMap(([r, l]) => [['white', 'w'], ['black', 'b']].map(([c, w]) =>
+    `.cg-wrap piece.${r}.${c}{background-image:url('${base}${w}${l}.svg')}`)).join('');
+}
+applyPieces();
 let game = load(K.game, null);
 if (game?.mode === 'puzzle') { save(K.pzGame, game); game = null; localStorage.removeItem(K.game); } // до версии с вкладками
 let boardTab = 'game'; // что на доске: партия или задача, у каждой свой слот в localStorage
@@ -932,6 +945,7 @@ function renderSettings() {
   $('set-sound').checked = settings.sound;
   $('set-premoves').checked = settings.premoves;
   fillSelect($('set-theme'), BOARD_THEMES, settings.theme.preset);
+  fillSelect($('set-pieces'), PIECE_SETS, settings.pieces);
   $('set-custom').hidden = settings.theme.preset !== 'custom';
   $('set-light').value = settings.theme.light;
   $('set-dark').value = settings.theme.dark;
@@ -974,6 +988,7 @@ $('set-theme').onchange = (e) => {
   applyTheme();
   renderSettings();
 };
+$('set-pieces').onchange = (e) => { settings.pieces = e.target.value; saveSettings(); applyPieces(); };
 for (const k of ['light', 'dark']) {
   $('set-' + k).oninput = (e) => { settings.theme[k] = e.target.value; applyTheme(); };
   $('set-' + k).onchange = () => saveSettings();

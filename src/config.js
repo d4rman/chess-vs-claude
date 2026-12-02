@@ -92,3 +92,20 @@ export const BOARD_THEMES = {
   night: { label: 'Ночная', light: '#9aa4b1', dark: '#4b5563' },
   custom: { label: 'Свои цвета' },
 };
+
+// Наборы фигур: cburnett встроен в chessground, остальные из lichess (public/pieces, авторы и лицензии в CREDITS.md)
+export const PIECE_SETS = {
+  cburnett: { label: 'Классика' },
+  merida: { label: 'Merida' },
+  alpha: { label: 'Alpha' },
+  california: { label: 'California' },
+  cardinal: { label: 'Cardinal' },
+  staunty: { label: 'Staunty' },
+  maestro: { label: 'Maestro' },
+  fresca: { label: 'Fresca' },
+  leipzig: { label: 'Leipzig' },
+  companion: { label: 'Companion' },
+  chessnut: { label: 'Chessnut' },
+  fantasy: { label: 'Fantasy' },
+  pixel: { label: 'Пиксели' },
+};
