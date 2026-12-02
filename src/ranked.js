@@ -1,12 +1,13 @@
 // Рейтинговый режим против ботов: калибровка из 5 партий, потом Эло 100..3000 и дивизионы.
 export const MIN = 100;
-export const MAX = 3000;
+export const MAX = 3000; // порог Champion; выше рейтинг копится без потолка
 export const PLACEMENT = 5;
 const START = 1000;
 const STEPS = [500, 400, 300, 200, 100]; // калибровка: шаг оценки после каждой из 5 партий
 const UCI_MIN = 1320; // ниже Stockfish не ограничивает силу по Elo, там сила задаётся навыком и случайными ходами
 
-const clamp = (r) => Math.max(MIN, Math.min(MAX, Math.round(r)));
+const clamp = (r) => Math.max(MIN, Math.round(r));
+const UCI_MAX = 3190; // максимум UCI_Elo у этой сборки Stockfish, выше играет полная сила
 
 export const DIVISIONS = [
   { id: 'wood', name: 'Wood', min: 100, color: '#9a7b5a' },
@@ -72,6 +73,7 @@ const LOW = [
   [1300, 5, 0.05, 300],
 ];
 export function botFor(elo) {
+  if (elo >= UCI_MAX) return { skill: 20, movetime: 2000, random: 0 };
   if (elo >= UCI_MIN) {
     return { uciElo: elo, movetime: Math.round(300 + ((elo - UCI_MIN) / (MAX - UCI_MIN)) * 1500), random: 0 };
   }

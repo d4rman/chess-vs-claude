@@ -9,6 +9,7 @@ import { OPENINGS } from './openings.js';
 import * as Coach from './coach.js';
 import * as Clock from './clock.js';
 import * as Rk from './ranked.js';
+import * as Twin from './twin.js';
 import * as L from './logic.js';
 import * as R from './review.js';
 import { callClaude, ApiError } from './claude.js';
@@ -51,6 +52,7 @@ const current = () => L.replay(game.moves, game.fen);
 const opponentLabel = (g) => g.mode === 'local' ? 'Партия вдвоём' : g.mode === 'claude'
   ? `Claude ${MODELS[g.model].label}`
   : g.ranked ? `${g.ranked.name} (${g.ranked.elo})`
+  : g.twin ? `${g.twin.name} (${g.twin.elo})`
   : g.bot ? `${BOTS[g.bot].name} (${BOTS[g.bot].elo})`
   : `Stockfish ${g.level === 'elo' ? 'Elo ' + g.elo : SF_LEVELS[g.level].label}`;
 const openingOf = (id) => OPENINGS.find((o) => o.id === id);
@@ -117,8 +119,8 @@ function render() {
   $('sub-top').textContent = review ? review.sub
     : puzzle ? (g.result ? '' : `Найдите ход за ${g.player === 'w' ? 'белых' : 'чёрных'}`)
     : local ? localOp(g, side === 'w' ? 'b' : 'w')
-    : `Вы играете ${L.colorRu(g.player)}${g.ranked ? (g.ranked.placement ? ' · калибровка' : ' · рейтинговая') : ''}${g.training ? ` · тренировка: ${openingOf(g.training)?.name}` : ''}`;
-  $('ava-top').textContent = review ? (review.opp[0] || '?').toUpperCase() : local ? (side === 'w' ? 'Ч' : 'Б') : g.ranked ? g.ranked.name[0] : g.bot ? BOTS[g.bot].name[0] : { claude: 'C', stockfish: '♞', puzzle: '♔' }[g.mode];
+    : `Вы играете ${L.colorRu(g.player)}${g.ranked ? (g.ranked.placement ? ' · калибровка' : ' · рейтинговая') : g.twin ? ' · против себя' : ''}${g.training ? ` · тренировка: ${openingOf(g.training)?.name}` : ''}`;
+  $('ava-top').textContent = review ? (review.opp[0] || '?').toUpperCase() : local ? (side === 'w' ? 'Ч' : 'Б') : g.ranked ? g.ranked.name[0] : g.twin ? 'Я' : g.bot ? BOTS[g.bot].name[0] : { claude: 'C', stockfish: '♞', puzzle: '♔' }[g.mode];
   const meName = local ? (side === 'w' ? 'Белые' : 'Чёрные') : review?.me || cloud.me?.username || 'Вы';
   $('me-name').textContent = meName;
   $('ava-me').textContent = meName[0].toUpperCase();
@@ -459,7 +461,18 @@ async function claudeMove(chess, my) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Книга двойника пересобирается, только когда меняется история
+let twinCache = null;
+function twinBook() {
+  const h = load(K.history, []);
+  const sig = h.length + ':' + (h[0]?.id ?? '');
+  if (twinCache?.sig !== sig) twinCache = { sig, ...Twin.buildBook(h) };
+  return twinCache;
+}
+
 async function engineMove(chess) {
+  const mine = game.twin && Twin.bookMove(twinBook().book, chess.fen());
+  if (mine) { await sleep(400); return { san: mine }; }
   const book = game.botOpenings?.length
     && Coach.botBookMove(game.moves, game.botOpenings.map((id) => openingOf(id)?.moves.split(' ') || []));
   if (book) { await sleep(400); return { san: book }; }
@@ -639,15 +652,18 @@ async function commentate(gid) {
 // ---------- партия ----------
 function newGame() {
   const isRanked = settings.mode === 'ranked';
+  const isTwin = settings.mode === 'twin';
+  const twinLv = isTwin ? Twin.twinElo(load(K.history, []), ranked.rating) : null;
   const oppElo = isRanked ? Rk.nextOpponent(ranked) : null;
   const trainOp = settings.mode === 'stockfish' && settings.kind === 'train' ? openingOf(settings.train) : null;
   const player = settings.mode === 'local' ? 'w' : isRanked ? (Math.random() < 0.5 ? 'w' : 'b') : trainOp ? trainOp.side : settings.color === 'r' ? (Math.random() < 0.5 ? 'w' : 'b') : settings.color;
   game = {
     id: Date.now(),
     date: new Date().toISOString(),
-    mode: isRanked ? 'stockfish' : settings.mode,
+    mode: isRanked || isTwin ? 'stockfish' : settings.mode,
     ranked: isRanked ? { elo: oppElo, name: Rk.randomName(), placement: ranked.rating == null } : null,
-    botCfg: isRanked ? Rk.botFor(oppElo) : null,
+    twin: isTwin ? { elo: twinLv.elo, name: `${cloud.me?.username || 'Ты'} · двойник` } : null,
+    botCfg: isRanked ? Rk.botFor(oppElo) : isTwin ? Rk.botFor(twinLv.elo) : null,
     model: settings.model,
     level: settings.mode === 'claude' ? settings.claudeLevel : null,
     elo: null,
@@ -655,7 +671,7 @@ function newGame() {
     training: settings.mode === 'stockfish' && settings.kind === 'train' ? settings.train : null,
     botOpenings: settings.mode === 'stockfish' ? settings.botOpenings.slice() : [],
     local: settings.mode === 'local' ? { w: settings.localW || null, b: settings.localB || null } : null,
-    clock: ['stockfish', 'local', 'ranked'].includes(settings.mode) ? Clock.makeClock(settings.time) : null,
+    clock: ['stockfish', 'local', 'ranked', 'twin'].includes(settings.mode) ? Clock.makeClock(settings.time) : null,
     player,
     moves: [],
     comment: null,
@@ -717,7 +733,7 @@ function finish() {
     const hist = load(K.history, []);
     const entry = {
       id: game.id, date: game.date, mode: game.mode, opponent: opponentLabel(game),
-      group: game.ranked ? 'Рейтинговая' : game.mode === 'local' ? 'Вдвоём' : game.mode === 'claude' ? MODELS[game.model].label
+      group: game.ranked ? 'Рейтинговая' : game.twin ? 'Двойник' : game.mode === 'local' ? 'Вдвоём' : game.mode === 'claude' ? MODELS[game.model].label
         : game.bot ? `${BOTS[game.bot].name} ${BOTS[game.bot].elo}` : (game.level === 'elo' ? 'По Elo' : SF_LEVELS[game.level].label),
       training: game.training || null,
       outcome: outcome(game), reason: game.result.reason, pgn: pgnOf(game), cost: game.tokens.cost,
@@ -727,6 +743,7 @@ function finish() {
     if (game.ranked) {
       ranked = Rk.applyResult(ranked, game.ranked.elo, { win: 1, draw: 0.5, loss: 0 }[outcome(game)]);
       save(K.ranked, ranked);
+      cloud.saveRanked(ranked.rating).catch(() => {});
       game.rankedResult = { ...ranked.log[0], placed: ranked.placed, rating: ranked.rating };
     }
     game.newAch = A.countsForAchievements(entry) ? A.openingsIn(entry.moves, entry.player).filter((id) => !achStore[id]) : [];
@@ -902,11 +919,20 @@ function renderNewGame() {
   $('new-claude').hidden = settings.mode !== 'claude';
   $('new-color').hidden = ['puzzle', 'local', 'ranked'].includes(settings.mode);
   $('new-ranked').hidden = settings.mode !== 'ranked';
+  $('new-twin').hidden = settings.mode !== 'twin';
+  if (settings.mode === 'twin') {
+    const tb = twinBook();
+    const lv = Twin.twinElo(load(K.history, []), ranked.rating);
+    $('new-twin').textContent = (tb.games
+      ? `Двойник изучил ${tb.games} твоих партий (${tb.positions} позиций): играет твоими ходами, пока партия идёт по знакомым позициям.`
+      : 'Пока нет твоих партий: двойник будет играть только движком. Сыграй партии или импортируй их с chess.com.')
+      + ` Дальше играет движок на твоём уровне: ≈ ${lv.elo} Elo (${lv.from}).`;
+  }
   $('new-ranked').textContent = ranked.rating == null
     ? `Калибровка: сыграно ${ranked.placed} из ${Rk.PLACEMENT}. Первые ${Rk.PLACEMENT} партий определяют твой рейтинг, соперник подбирается по результатам. Цвет случайный, без подсказок и отмены ходов.`
     : `Твой рейтинг ${ranked.rating}, ${Rk.divisionOf(ranked.rating).label}. Соперник примерно твоего уровня. Цвет случайный, без подсказок и отмены ходов. Если бросить партию, засчитается поражение.`;
   $('new-local').hidden = settings.mode !== 'local';
-  $('new-time-wrap').hidden = !['stockfish', 'local', 'ranked'].includes(settings.mode);
+  $('new-time-wrap').hidden = !['stockfish', 'local', 'ranked', 'twin'].includes(settings.mode);
   $('new-pz').hidden = settings.mode !== 'puzzle';
   $('new-pz').textContent = `Задачи из базы Lichess, без ИИ. Ваш рейтинг: ${pz.rating}, решено ${pz.solved} из ${pz.solved + pz.failed}.`;
   $('new-sf').hidden = settings.mode !== 'stockfish';
@@ -1186,12 +1212,22 @@ function rankResultText(rr) {
   return `Рейтинг: ${rr.before} → ${rr.after} (${d >= 0 ? '+' : ''}${d})` + (was !== now ? `. ${d > 0 ? 'Новый дивизион' : 'Понижение'}: ${now}` : '');
 }
 
+// Место в мире для Champion: подставляется в .champ-place после отрисовки
+function fillPlace() {
+  const els = document.querySelectorAll('.champ-place');
+  if (!els.length) return;
+  const set = (t) => { for (const e of els) e.textContent = t; };
+  if (!cloud.me) return set('войди в аккаунт, чтобы попасть в мировой рейтинг');
+  cloud.worldPlace(ranked.rating).then((n) => set(`#${n} в мире`)).catch(() => set('мировой рейтинг недоступен'));
+}
+
 function rankedCard() {
   const r = ranked.rating;
   const d = r != null ? Rk.divisionOf(r) : null;
+  setTimeout(fillPlace);
   return `<button class="card rank-card" id="btn-ranked-open">
     <span class="div-badge" style="--c:${d ? d.color : '#666'}">${d ? d.name[0] : '?'}</span>
-    <span class="grow"><b>${d ? d.label : 'Без рейтинга'}</b><span class="muted small-text">${r != null ? `Рейтинг ${r} · путь дивизионов` : `Калибровка: ${ranked.placed} из ${Rk.PLACEMENT}`}</span></span>
+    <span class="grow"><b>${d ? d.label : 'Без рейтинга'}</b><span class="muted small-text">${r != null ? `Рейтинг ${r} · ${d.next ? 'путь дивизионов' : '<span class="champ-place"></span>'}` : `Калибровка: ${ranked.placed} из ${Rk.PLACEMENT}`}</span></span>
     <span class="muted">›</span></button>`;
 }
 
@@ -1207,10 +1243,10 @@ function renderRanked() {
     head = `<div class="card rank-head"><span class="div-badge big" style="--c:${d.color}">${d.name[0]}</span>
       <div class="grow"><b>${d.label}</b><div class="rank-num">${r}</div>
       <div class="wl"><i style="width:${pct}%;background:${d.color}"></i></div>
-      <span class="muted small-text">${d.next ? `До ${d.nextLabel}: ${d.next - r} Elo` : 'Вершина пути'} · лучший ${ranked.peak}</span></div></div>`;
+      <span class="muted small-text">${d.next ? `До ${d.nextLabel}: ${d.next - r} Elo` : '<span class="champ-place"></span>'} · лучший ${ranked.peak}</span></div></div>`;
   }
   const ladder = Rk.DIVISIONS.slice().reverse().map((x, i, a) => {
-    const top = i === 0 ? '' : `–${a[i - 1].min - 1}`;
+    const top = i === 0 ? '+' : `–${a[i - 1].min - 1}`;
     const cur = d && d.id === x.id;
     const done = d && x.min <= r && !cur;
     return `<div class="ladder-row${cur ? ' cur' : ''}${done ? ' done' : ''}"><span class="div-badge" style="--c:${x.color}">${x.name[0]}</span>
@@ -1225,6 +1261,7 @@ function renderRanked() {
     <button class="primary" id="rk-play" style="width:100%">${d ? 'Играть рейтинговую партию' : 'Играть калибровочную партию'}</button>
     <div class="section-title">Путь дивизионов</div><div class="card ladder">${ladder}</div>
     ${log ? `<div class="section-title">Последние партии</div><div class="card ladder">${log}</div>` : ''}`;
+  fillPlace();
   $('rk-back').onclick = () => showTab('profile');
   $('rk-play').onclick = () => {
     settings.mode = 'ranked';
@@ -1260,6 +1297,7 @@ cloud.init(() => {
       else cloud.savePuzzles(pz.rating, pz.solved).catch(() => {});
     }
     syncHistory();
+    if (ranked.rating != null && cloud.me.ranked_rating !== ranked.rating) cloud.saveRanked(ranked.rating).catch(() => {});
   }
   if (!$('scr-profile').hidden) renderProfile();
   if (!$('scr-friends').hidden) renderFriends();

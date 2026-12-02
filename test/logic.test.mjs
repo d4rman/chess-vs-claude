@@ -369,7 +369,8 @@ test('рейтинг: калибровка, Эло, дивизионы, сила
   for (let i = 0; i < 5; i++) l = Rk.applyResult(l, Rk.nextOpponent(l), 0);
   assert.equal(l.rating, 100); // не ниже минимума
   assert.equal(Rk.eloUpdate(1000, 1000, 1), 1016);
-  assert.equal(Rk.eloUpdate(3000, 3000, 1), 3000);
+  assert.equal(Rk.eloUpdate(3000, 3000, 1), 3016); // выше 3000 копится
+  assert.equal(Rk.botFor(3300).skill, 20);
   assert.equal(Rk.divisionOf(100).label, 'Wood III');
   assert.equal(Rk.divisionOf(1250).label, 'Gold I');
   assert.equal(Rk.divisionOf(1250).nextLabel, 'Platinum III');
@@ -381,4 +382,22 @@ test('рейтинг: калибровка, Эло, дивизионы, сила
   assert.equal(Rk.botFor(2000).uciElo, 2000);
   const o = Rk.nextOpponent({ rating: 1500 }, () => 1);
   assert.equal(o, 1560);
+});
+
+test('двойник: книга из ходов игрока и уровень', async () => {
+  const T = await import('../src/twin.js');
+  const hist = [
+    { mode: 'stockfish', player: 'w', moves: ['e4', 'c5', 'Nf3', 'd6'] },
+    { mode: 'import', player: 'w', moves: ['e4', 'e5', 'Nf3'] },
+    { mode: 'stockfish', player: 'b', moves: ['d4', 'Nf6'] },
+    { mode: 'local', player: 'w', moves: ['a4'] },
+  ];
+  const { book, games } = T.buildBook(hist);
+  assert.equal(games, 3);
+  assert.equal(T.bookMove(book, new Chess().fen()), 'e4');
+  assert.equal(T.bookMove(book, L.replay(['d4']).fen()), 'Nf6'); // за чёрных тоже
+  assert.equal(T.bookMove(book, L.replay(['e4']).fen()), null); // ходы соперника не берём
+  assert.equal(T.bookMove(book, L.replay(['e4', 'c5']).fen()), 'Nf3');
+  assert.deepEqual(T.twinElo([], 1700), { elo: 1700, from: 'рейтинг' });
+  assert.equal(T.twinElo([], null).elo, 1000);
 });

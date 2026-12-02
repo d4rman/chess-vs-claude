@@ -84,6 +84,18 @@ export async function savePuzzles(rating, solved) {
   ok(await sb.from('profiles').update({ puzzle_rating: rating, puzzles_solved: solved }).eq('id', me.id));
 }
 
+// Рейтинг соревновательного режима; колонка из supabase/ranked.sql
+export async function saveRanked(rating) {
+  if (!me || rating == null) return;
+  ok(await sb.from('profiles').update({ ranked_rating: rating }).eq('id', me.id));
+}
+// Место в мировом рейтинге: сколько игроков выше + 1
+export async function worldPlace(rating) {
+  const { count, error } = await sb.from('profiles').select('id', { count: 'exact', head: true }).gt('ranked_rating', rating);
+  if (error) fail(error);
+  return count + 1;
+}
+
 export async function gamesOf(uid, limit = 50) {
   return ok(await sb.from('games').select('*').eq('user_id', uid).order('played_at', { ascending: false }).limit(limit)).map(fromRow);
 }
