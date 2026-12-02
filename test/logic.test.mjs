@@ -203,3 +203,33 @@ test('задачи: выбор по рейтингу, проверка хода,
   // replay с FEN задачи
   assert.equal(L.replay(['Re8#'], fen).isCheckmate(), true);
 });
+
+import { parseImportedPgn } from '../src/importgame.js';
+
+test('импорт PGN с chess.com: часы в комментариях, цвет по нику, причина', () => {
+  const pgn = `[Event "Live Chess"]
+[Site "Chess.com"]
+[UTCDate "2026.12.01"]
+[White "SomeOne"]
+[Black "Me_Player"]
+[Result "0-1"]
+[WhiteElo "800"]
+[BlackElo "812"]
+[ECOUrl "https://www.chess.com/openings/Kings-Pawn-Opening"]
+[Termination "Me_Player won by checkmate"]
+[Link "https://www.chess.com/game/live/1"]
+
+1. f3 {[%clk 0:09:58]} 1... e5 {[%clk 0:09:59]} 2. g4 {[%clk 0:09:50]} 2... Qh4# {[%clk 0:09:55]} 0-1`;
+  const p = parseImportedPgn(pgn, 'me_player');
+  assert.deepEqual(p.moves, ['f3', 'e5', 'g4', 'Qh4#']);
+  assert.equal(p.player, 'b');
+  assert.equal(p.winner, 'b');
+  assert.equal(p.reason, 'Мат');
+  assert.equal(p.opening, 'Kings Pawn Opening');
+  assert.equal(p.date, '2026-12-01');
+  assert.equal(p.link, 'https://www.chess.com/game/live/1');
+  assert.equal(parseImportedPgn(pgn).player, null); // ник не задан
+  { const q = parseImportedPgn('1. e4 e5 2. Nf3 *'); assert.equal(q.reason, 'Не завершена'); assert.equal(q.white, 'Белые'); assert.equal(q.date, ''); }
+  assert.throws(() => parseImportedPgn('[FEN "8/8/8/8/8/8/8/K6k w - - 0 1"]\n[SetUp "1"]\n\n1. Kb1 *'), /начальной/);
+  assert.throws(() => parseImportedPgn('1. e4 e5 2. Ke7'), /PGN/);
+});

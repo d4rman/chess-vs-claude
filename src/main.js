@@ -11,6 +11,7 @@ import { callClaude, ApiError } from './claude.js';
 import { Engine } from './engine.js';
 import { moveFeedback, unlockAudio } from './feedback.js';
 import * as P from './puzzles.js';
+import { parseImportedPgn, fetchChesscomGames } from './importgame.js';
 
 const $ = (id) => document.getElementById(id);
 const K = { key: 'chess.apiKey', settings: 'chess.settings', game: 'chess.game', history: 'chess.history', totals: 'chess.totals', puzzles: 'chess.puzzles' };
@@ -20,7 +21,7 @@ const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 let apiKey = localStorage.getItem(K.key) || '';
 const settings = {
   claudeComments: true, sfComments: false, commentModel: DEFAULT_MODEL, evalBar: true, sound: true,
-  mode: 'claude', model: DEFAULT_MODEL, claudeLevel: 'normal', sfLevel: 'medium', elo: 1800, color: 'w',
+  chesscomUser: '', mode: 'claude', model: DEFAULT_MODEL, claudeLevel: 'normal', sfLevel: 'medium', elo: 1800, color: 'w',
   ...load(K.settings, {}),
 };
 let totals = load(K.totals, { in: 0, out: 0, cost: 0 });
@@ -643,7 +644,7 @@ function openReview(h) {
   const other = player === 'w' ? 'b' : 'w';
   const winner = h.outcome === 'draw' ? null : h.outcome === 'win' ? player : other;
   const date = new Date(h.date).toLocaleDateString('ru-RU');
-  review = { id: h.id, moves, player, analysis: h.analysis || null, result: { winner, reason: h.reason }, title: `${date}, ${h.opponent}` };
+  review = { id: h.id, moves, player, analysis: h.analysis || null, result: { winner, reason: h.reason }, title: `${date}, ${h.opponent}${h.opening ? ' · ' + h.opening : ''}` };
   viewPly = null;
   $('dlg-history').close();
   render();
@@ -788,7 +789,7 @@ function renderHistory() {
   const hist = load(K.history, []);
   const groups = new Map();
   for (const h of hist) {
-    const key = (h.mode === 'claude' ? 'Claude · ' : 'Stockfish · ') + h.group;
+    const key = (h.mode === 'claude' ? 'Claude · ' : h.mode === 'import' ? '' : 'Stockfish · ') + h.group;
     const s = groups.get(key) || { win: 0, loss: 0, draw: 0 };
     s[h.outcome]++;
     groups.set(key, s);
@@ -816,6 +817,92 @@ function renderHistory() {
 }
 $('btn-history').onclick = () => { renderHistory(); $('dlg-history').showModal(); };
 $('btn-history-close').onclick = () => $('dlg-history').close();
+
+// ---------- импорт с chess.com ----------
+let impColor = 'w';
+const importId = (p) => p.link || [p.date, p.white, p.black, p.moves.length, p.moves.at(-1)].join('|');
+
+function importGame(pgn) {
+  let p;
+  try {
+    p = parseImportedPgn(pgn, settings.chesscomUser);
+  } catch (e) {
+    $('imp-status').textContent = e.message;
+    return;
+  }
+  const player = p.player || impColor;
+  const id = importId(p);
+  const hist = load(K.history, []);
+  let h = hist.find((x) => x.id === id);
+  if (!h) {
+    const opp = player === 'w' ? p.black : p.white;
+    const oppElo = player === 'w' ? p.blackElo : p.whiteElo;
+    const d = new Date(p.date);
+    h = {
+      id, date: (isNaN(d) ? new Date() : d).toISOString(), mode: 'import', group: 'chess.com',
+      opponent: `${opp}${oppElo ? ` (${oppElo})` : ''}${p.link.includes('chess.com') ? ', chess.com' : ''}`,
+      outcome: p.winner == null ? 'draw' : p.winner === player ? 'win' : 'loss',
+      reason: p.reason, pgn: pgn.trim(), cost: 0, player, moves: p.moves, analysis: null, opening: p.opening,
+    };
+    hist.unshift(h);
+    save(K.history, hist.slice(0, 300));
+  }
+  $('dlg-import').close();
+  openReview(h);
+  if (!review.analysis) analyze(review, $('btn-review-analyze'), $('status'));
+}
+
+function renderImportColor() {
+  for (const b of $('imp-color').children) b.classList.toggle('on', b.dataset.v === impColor);
+}
+
+async function loadChesscom() {
+  const user = $('imp-user').value.trim();
+  if (!user) return;
+  settings.chesscomUser = user;
+  saveSettings();
+  const st = $('imp-status');
+  const list = $('imp-list');
+  st.textContent = 'Загружаю партии…';
+  list.innerHTML = '';
+  let games;
+  try {
+    games = await fetchChesscomGames(user);
+  } catch (e) {
+    st.textContent = e.message;
+    return;
+  }
+  st.textContent = games.length ? '' : 'За последние месяцы партий нет.';
+  const done = new Set(load(K.history, []).filter((h) => h.analysis).map((h) => h.id));
+  const me = user.toLowerCase();
+  for (const g of games) {
+    const mine = g.white.username.toLowerCase() === me ? g.white : g.black;
+    const opp = mine === g.white ? g.black : g.white;
+    const res = mine.result === 'win' ? 'win' : ['checkmated', 'resigned', 'timeout', 'abandoned', 'lose'].includes(mine.result) ? 'loss' : 'draw';
+    const d = document.createElement('div');
+    d.className = 'game-item';
+    const link = (g.pgn.match(/\[Link "([^"]*)"\]/) || [])[1];
+    d.innerHTML = `<div>${new Date(g.end_time * 1000).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' })} · ${g.time_class} · ${mine === g.white ? 'белыми' : 'чёрными'}</div>
+      <div><b class="res-${res}">${{ win: 'Победа', loss: 'Поражение', draw: 'Ничья' }[res]}</b> против ${opp.username} (${opp.rating})</div>
+      <div class="row"><button class="small">${done.has(link) ? 'Открыть разбор' : 'Разобрать'}</button></div>`;
+    d.querySelector('button').onclick = () => importGame(g.pgn);
+    list.appendChild(d);
+  }
+}
+
+$('btn-import').onclick = () => {
+  $('dlg-history').close();
+  $('imp-user').value = settings.chesscomUser;
+  $('imp-status').textContent = '';
+  renderImportColor();
+  $('dlg-import').showModal();
+  if (settings.chesscomUser && !$('imp-list').children.length) loadChesscom();
+};
+$('btn-imp-load').onclick = loadChesscom;
+$('imp-user').onkeydown = (e) => { if (e.key === 'Enter') loadChesscom(); };
+$('imp-color').onclick = (e) => { if (e.target.dataset.v) { impColor = e.target.dataset.v; renderImportColor(); } };
+$('btn-imp-pgn').onclick = () => { const v = $('imp-pgn').value; if (v.trim()) importGame(v); };
+$('btn-imp-close').onclick = () => $('dlg-import').close();
 
 // ---------- старт ----------
 document.addEventListener('pointerdown', unlockAudio, { passive: true });

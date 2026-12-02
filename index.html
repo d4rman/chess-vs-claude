@@ -144,8 +144,31 @@
     </div>
   </dialog>
 
+  <dialog id="dlg-import">
+    <h2>Партия с chess.com</h2>
+    <label class="field">Ник на chess.com
+      <input id="imp-user" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="ник">
+    </label>
+    <button id="btn-imp-load" style="width:100%">Показать мои последние партии</button>
+    <p id="imp-status" class="muted"></p>
+    <div id="imp-list"></div>
+    <label class="field">Или вставь PGN (на chess.com: Поделиться, PGN, Копировать)
+      <textarea id="imp-pgn" rows="5" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="[Event &quot;Live Chess&quot;] ... 1. e4 e5 ..."></textarea>
+    </label>
+    <div class="seg" id="imp-color">
+      <button data-v="w">Я играл белыми</button>
+      <button data-v="b">Я играл чёрными</button>
+    </div>
+    <p class="muted small-text">Цвет определяется сам, если в PGN есть твой ник. Разбор делает Stockfish на телефоне, бесплатно.</p>
+    <div class="row">
+      <button id="btn-imp-close">Закрыть</button>
+      <button id="btn-imp-pgn" class="primary">Разобрать PGN</button>
+    </div>
+  </dialog>
+
   <dialog id="dlg-history">
-    <h2>Статистика</h2>
+    <button id="btn-import" class="primary" style="width:100%">Разобрать партию с chess.com</button>
+    <h2 style="margin-top:16px">Статистика</h2>
     <div id="stats"></div>
     <h2>История партий</h2>
     <div id="history-list"></div>
