@@ -1140,7 +1140,8 @@ $('btn-imp-pgn').onclick = () => { const v = $('imp-pgn').value; if (v.trim()) i
 $('btn-imp-close').onclick = () => $('dlg-import').close();
 
 // ---------- старт ----------
-document.addEventListener('pointerdown', unlockAudio, { passive: true });
+// iOS разблокирует звук только на touchend/click, pointerdown не считается
+for (const ev of ['pointerdown', 'touchend', 'click']) document.addEventListener(ev, unlockAudio, { passive: true });
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
