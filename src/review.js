@@ -28,10 +28,53 @@ export function relCp(score) {
 // Шанс на победу 0..100 (формула Lichess)
 export const winPct = (cp) => 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * cp)) - 1);
 
-// Точность хода 0..100 по падению шанса на победу (формула Lichess)
+// Точность хода 0..100 по падению шанса на победу (lila AccuracyPercent.fromWinPercents, с бонусом +1)
 export function moveAccuracy(wpBefore, wpAfter) {
-  const a = 103.1668 * Math.exp(-0.04354 * Math.max(0, wpBefore - wpAfter)) - 3.1669;
+  if (wpAfter >= wpBefore) return 100;
+  const a = 103.1668100711649 * Math.exp(-0.04354415386753951 * (wpBefore - wpAfter)) - 3.166924740191411 + 1;
   return Math.max(0, Math.min(100, a));
+}
+
+// Точность партии как на Lichess: среднее из взвешенного по волатильности среднего и гармонического.
+// evals: оценка за белых в сантипешках для позиций 0..n (партия с начальной позиции)
+export function gameAccuracy(evals) {
+  const wp = evals.map(winPct);
+  const n = wp.length;
+  if (n < 2) return { w: null, b: null };
+  const ws = Math.min(8, Math.max(2, Math.floor((n - 1) / 10)));
+  const windows = [];
+  for (let k = 0; k < Math.min(ws, n) - 2; k++) windows.push(wp.slice(0, ws));
+  if (n <= ws) windows.push(wp);
+  else for (let i = 0; i + ws <= n; i++) windows.push(wp.slice(i, i + ws));
+  const sd = (a) => { const m = a.reduce((x, y) => x + y, 0) / a.length; return Math.sqrt(a.reduce((x, y) => x + (y - m) ** 2, 0) / a.length); };
+  const weights = windows.map((w) => Math.min(12, Math.max(0.5, sd(w))));
+  const out = {};
+  for (const side of ['w', 'b']) {
+    let ws2 = 0; let wsum = 0; let inv = 0; let cnt = 0;
+    for (let i = side === 'w' ? 0 : 1; i < n - 1 && i < weights.length; i += 2) {
+      const a = side === 'w' ? moveAccuracy(wp[i], wp[i + 1]) : moveAccuracy(100 - wp[i], 100 - wp[i + 1]);
+      ws2 += a * weights[i]; wsum += weights[i];
+      inv += 1 / Math.max(a, 0.01); // shortcut: 0% заменён на 0.01, иначе гармоническое среднее делит на ноль
+      cnt++;
+    }
+    out[side] = cnt ? Math.round(((ws2 / wsum + cnt / inv) / 2) * 10) / 10 : null;
+  }
+  return out;
+}
+
+// Примерная сила игры в партии по точности. Своя калибровка, у chess.com и Lichess публичной формулы нет.
+const ELO_BY_ACC = [[40, 250], [50, 400], [60, 650], [70, 950], [75, 1150], [80, 1400], [85, 1700], [90, 2000], [94, 2350], [97, 2650], [99, 2900]];
+export function eloFromAccuracy(acc) {
+  if (acc == null) return null;
+  const t = ELO_BY_ACC;
+  if (acc <= t[0][0]) return t[0][1];
+  for (let i = 1; i < t.length; i++) {
+    if (acc <= t[i][0]) {
+      const [a0, e0] = t[i - 1]; const [a1, e1] = t[i];
+      return Math.round((e0 + ((acc - a0) / (a1 - a0)) * (e1 - e0)) / 50) * 50;
+    }
+  }
+  return t.at(-1)[1];
 }
 
 // Жертва: отдали фигуру (не пешку) под бой так, что чистый минус не меньше 2 пешек
@@ -56,7 +99,6 @@ export function buildReview(moves, positions) {
   });
   const cls = [];
   const best = [];
-  const acc = { w: [], b: [] };
   for (let i = 0; i < moves.length; i++) {
     const p = positions[i];
     const legalCount = chess.moves().length;
@@ -88,15 +130,13 @@ export function buildReview(moves, positions) {
     else if (before >= 9000 && after < 9000) c = 'miss'; // упустил мат
     cls.push(c);
     best.push(isBest ? null : sanOf(fenBefore, p.uci));
-    acc[move.color].push(moveAccuracy(wpBefore, wpAfter));
   }
-  const mean = (a) => (a.length ? Math.round((a.reduce((s, x) => s + x, 0) / a.length) * 10) / 10 : null);
   const counts = { w: {}, b: {} };
   cls.forEach((c, i) => {
     const side = i % 2 === 0 ? 'w' : 'b';
     counts[side][c] = (counts[side][c] || 0) + 1;
   });
-  return { evals, cls, best, accuracy: { w: mean(acc.w), b: mean(acc.b) }, counts };
+  return { evals, cls, best, accuracy: gameAccuracy(evals), counts };
 }
 
 function sanOf(fen, uci) {

@@ -238,8 +238,12 @@ function renderReview(g, ply) {
 
   const me = g.player;
   const op = me === 'w' ? 'b' : 'w';
-  $('acc-me').textContent = a.accuracy[me] ?? '–';
-  $('acc-op').textContent = a.accuracy[op] ?? '–';
+  const acc = R.gameAccuracy(a.evals); // пересчёт: старые разборы хранили простое среднее
+  const few = Math.floor(g.moves.length / 2) < 10;
+  $('acc-me').textContent = acc[me] ?? '–';
+  $('acc-op').textContent = acc[op] ?? '–';
+  $('elo-me').textContent = few ? 'мало ходов для оценки' : `игра на ≈ ${R.eloFromAccuracy(acc[me])} Elo`;
+  $('elo-op').textContent = few ? '' : `≈ ${R.eloFromAccuracy(acc[op])} Elo`;
   $('cls-table').innerHTML = R.CLASS_ORDER
     .filter((c) => a.counts[me][c] || a.counts[op][c] || c !== 'forced')
     .map((c) => `<tr><td class="n">${a.counts[me][c] || 0}</td><td>${R.badgeSvg(c, 20)} ${R.CLASS_META[c].label}</td><td class="n">${a.counts[op][c] || 0}</td></tr>`)
@@ -736,7 +740,7 @@ function showResult() {
   $('dlg-result').showModal();
 }
 
-const accText = (g) => 'Точность: вы ' + (g.analysis.accuracy[g.player] ?? '–') + '%, соперник ' + (g.analysis.accuracy[g.player === 'w' ? 'b' : 'w'] ?? '–') + '%';
+const accText = (g) => { const a = R.gameAccuracy(g.analysis.evals); return 'Точность: вы ' + (a[g.player] ?? '–') + '%, соперник ' + (a[g.player === 'w' ? 'b' : 'w'] ?? '–') + '%'; };
 
 // g: текущая партия или партия из истории; out: куда писать прогресс
 async function analyze(g, btn, out) {

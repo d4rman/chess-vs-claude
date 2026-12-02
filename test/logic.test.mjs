@@ -334,3 +334,18 @@ test('статистика: партии вдвоём не считаются п
   const S = await import('../src/stats.js');
   assert.equal(S.rowsFromHistory([{ mode: 'local', group: 'Вдвоём', outcome: 'win' }]).length, 0);
 });
+
+test('точность партии по Lichess и оценка Elo', async () => {
+  const R2 = await import('../src/review.js');
+  assert.equal(R2.moveAccuracy(60, 70), 100);
+  const clean = R2.gameAccuracy(Array(41).fill(20));
+  assert.equal(clean.w, 100);
+  // один зевок белых: гармоническое среднее тянет точность заметно ниже простого среднего
+  const ev = Array(41).fill(0).map((_, i) => (i >= 21 ? -500 : 0));
+  const g = R2.gameAccuracy(ev);
+  assert.ok(g.w < 90, String(g.w));
+  assert.equal(g.b, 100);
+  assert.equal(R2.eloFromAccuracy(80), 1400);
+  assert.equal(R2.eloFromAccuracy(30), 250);
+  assert.ok(R2.eloFromAccuracy(96) > R2.eloFromAccuracy(90));
+});
