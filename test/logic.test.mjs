@@ -233,3 +233,19 @@ test('импорт PGN с chess.com: часы в комментариях, цв�
   assert.throws(() => parseImportedPgn('[FEN "8/8/8/8/8/8/8/K6k w - - 0 1"]\n[SetUp "1"]\n\n1. Kb1 *'), /начальной/);
   assert.throws(() => parseImportedPgn('1. e4 e5 2. Ke7'), /PGN/);
 });
+
+import * as S from '../src/stats.js';
+
+test('статистика профиля: партии против ботов отдельно от импорта', () => {
+  const hist = [
+    { mode: 'stockfish', group: 'Средний', outcome: 'win' },
+    { mode: 'stockfish', group: 'Средний', outcome: 'loss' },
+    { mode: 'claude', group: 'Haiku 5.5', outcome: 'win' },
+    { mode: 'import', group: 'chess.com', outcome: 'draw' },
+  ];
+  const s = S.summarize(S.rowsFromHistory(hist));
+  assert.deepEqual(s.bots, { total: 3, win: 2, loss: 1, draw: 0 });
+  assert.equal(s.imported, 1);
+  assert.deepEqual(s.groups.map((g) => g.label), ['chess.com', 'Claude · Haiku 5.5', 'Stockfish · Средний']);
+  assert.equal(S.summarize([{ mode: 'claude', grp: 'Opus 5.5', outcome: 'draw', n: '4' }]).bots.draw, 4); // count с сервера строкой
+});

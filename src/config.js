@@ -59,3 +59,8 @@ export const SF_LEVELS = {
 export const ENGINE_URL = './engine/stockfish-19-lite-single.js';
 export const EVAL_MOVETIME = 250;
 export const ANALYSIS_MOVETIME = 400;
+
+// Supabase (профили и друзья). Ключ publishable: он публичный по замыслу, данные защищают правила RLS.
+// Пусто = приложение работает без аккаунтов.
+export const SUPABASE_URL = '';
+export const SUPABASE_KEY = '';

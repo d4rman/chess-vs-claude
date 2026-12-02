@@ -12,20 +12,24 @@ import { Engine } from './engine.js';
 import { moveFeedback, unlockAudio } from './feedback.js';
 import * as P from './puzzles.js';
 import { parseImportedPgn, fetchChesscomGames } from './importgame.js';
+import * as cloud from './cloud.js';
+import { initSocial, renderProfile, renderFriends } from './social.js';
 
 const $ = (id) => document.getElementById(id);
-const K = { key: 'chess.apiKey', settings: 'chess.settings', game: 'chess.game', history: 'chess.history', totals: 'chess.totals', puzzles: 'chess.puzzles' };
+const K = { key: 'chess.apiKey', settings: 'chess.settings', game: 'chess.game', history: 'chess.history', totals: 'chess.totals', puzzles: 'chess.puzzles', pzGame: 'chess.pzgame' };
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 
 let apiKey = localStorage.getItem(K.key) || '';
 const settings = {
   claudeComments: true, sfComments: false, commentModel: DEFAULT_MODEL, evalBar: true, sound: true,
-  chesscomUser: '', mode: 'claude', model: DEFAULT_MODEL, claudeLevel: 'normal', sfLevel: 'medium', elo: 1800, color: 'w',
+  chesscomUser: '', mode: 'stockfish', model: DEFAULT_MODEL, claudeLevel: 'normal', sfLevel: 'medium', elo: 1800, color: 'w',
   ...load(K.settings, {}),
 };
 let totals = load(K.totals, { in: 0, out: 0, cost: 0 });
 let game = load(K.game, null);
+if (game?.mode === 'puzzle') { save(K.pzGame, game); game = null; localStorage.removeItem(K.game); } // до версии с вкладками
+let boardTab = 'game'; // что на доске: партия или задача, у каждой свой слот в localStorage
 const pz = { rating: 1500, solved: 0, failed: 0, streak: 0, seen: [], ...load(K.puzzles, {}) };
 let puzzles = null; // [[fen, 'ходы uci', рейтинг]], грузится при первой задаче
 let token = 0; // растёт при каждом изменении партии: устаревшие ответы ИИ отбрасываются
@@ -33,7 +37,7 @@ let busy = false;
 const evalCache = new Map(); // fen -> оценка за белых
 const engine = new Engine(ENGINE_URL);
 
-const persist = () => save(K.game, game);
+const persist = () => save(game?.mode === 'puzzle' ? K.pzGame : K.game, game);
 const saveSettings = () => save(K.settings, settings);
 const current = () => L.replay(game.moves, game.fen);
 const opponentLabel = (g) => g.mode === 'claude'
@@ -62,7 +66,16 @@ const displayed = () => L.replay(shown().moves.slice(0, shownPly()), shown().fen
 
 function render() {
   const g = shown();
-  if (!g) return;
+  if (!g) { // нет партии: пустая доска до выбора в «Новой»
+    cg.set({ fen: 'start', lastMove: undefined, check: false, movable: { dests: new Map() }, drawable: { autoShapes: [] } });
+    $('matchup').textContent = 'Соперник';
+    $('sub-top').textContent = '';
+    $('status').textContent = 'Нажмите «Новая», чтобы начать';
+    for (const id of ['btn-undo', 'btn-resign', 'btn-hint']) $(id).disabled = true;
+    for (const id of ['puzzle-bar', 'review-bar', 'review-top', 'review-summary', 'comment']) $(id).hidden = true;
+    $('moves').innerHTML = '';
+    return;
+  }
   const full = L.replay(g.moves, g.fen);
   const hist = full.history({ verbose: true });
   const ply = shownPly();
@@ -81,9 +94,13 @@ function render() {
   });
 
   const puzzle = !review && g.mode === 'puzzle';
-  $('matchup').textContent = review
-    ? `Из истории: ${review.title}`
-    : puzzle ? `Задача ★${g.rating}` : `Вы (${g.player === 'w' ? 'белые' : 'чёрные'}) против ${opponentLabel(g)}`;
+  $('matchup').textContent = review ? review.opp : puzzle ? `Задача, рейтинг ${g.rating}` : opponentLabel(g);
+  $('sub-top').textContent = review ? review.sub
+    : puzzle ? (g.result ? '' : `Найдите ход за ${g.player === 'w' ? 'белых' : 'чёрных'}`) : `Вы играете ${L.colorRu(g.player)}`;
+  $('ava-top').textContent = review ? (review.opp[0] || '?').toUpperCase() : { claude: 'C', stockfish: '♞', puzzle: '♔' }[g.mode];
+  const meName = review?.me || cloud.me?.username || 'Вы';
+  $('me-name').textContent = meName;
+  $('ava-me').textContent = meName[0].toUpperCase();
   const t = review ? null : g.tokens;
   $('cost').textContent = puzzle ? `Рейтинг ${pz.rating} · серия ${pz.streak}` : t && t.in + t.out ? `${t.in + t.out} ток · $${t.cost.toFixed(4)}` : '';
 
@@ -156,7 +173,7 @@ function renderReview(g, ply) {
     const c = a.cls[ply - 1];
     const m = R.CLASS_META[c];
     const san = g.moves[ply - 1];
-    const who = (ply - 1) % 2 === (g.player === 'w' ? 0 : 1) ? 'Вы' : 'Соперник';
+    const who = (ply - 1) % 2 === (g.player === 'w' ? 0 : 1) ? (review?.me || 'Вы') : 'Соперник';
     const best = a.best[ply - 1];
     const tail = GOOD.includes(c) ? '' : best ? `<div class="mc-best">Лучше было <b>${best}</b></div>` : '';
     card.innerHTML = `<div class="mc-line">${R.badgeSvg(c, 26)}<span><b>${who}: ${san}</b> <span style="color:${m.color}">${m.label.toLowerCase()}</span></span><span class="mc-eval">${L.evalText(a.evals[ply])}</span></div>${tail}`;
@@ -207,7 +224,7 @@ async function showHint() {
   }
   const btn = $('btn-hint');
   btn.disabled = true;
-  btn.textContent = 'Думаю…';
+  $('hint-label').textContent = 'Думаю…';
   try {
     const r = await engine.search(fen, { skill: 20, movetime: 1000 });
     if (r.uci && current().fen() === fen) {
@@ -218,7 +235,7 @@ async function showHint() {
   } catch (e) {
     showError('Подсказка не удалась: ' + e.message);
   }
-  btn.textContent = 'Подсказка';
+  $('hint-label').textContent = 'Подсказка';
   render();
 }
 $('btn-hint').onclick = showHint;
@@ -393,6 +410,7 @@ function rate(score) {
   pz.rating = P.eloUpdate(pz.rating, game.rating, score);
   if (score) { pz.solved++; pz.streak++; } else { pz.failed++; pz.streak = 0; }
   savePz();
+  cloud.savePuzzles(pz.rating, pz.solved).catch(() => {});
 }
 
 // Первая ошибка, подсказка или показ решения: задача не засчитана
@@ -579,6 +597,7 @@ function finish() {
       player: game.player, moves: game.moves.slice(), analysis: game.analysis || null,
     });
     save(K.history, hist.slice(0, 300));
+    syncHistory();
     game.recorded = true;
     persist();
   }
@@ -615,7 +634,7 @@ async function analyze(g, btn, out) {
     if (g === game) persist();
     const hist = load(K.history, []);
     const h = hist.find((x) => x.id === g.id);
-    if (h) { h.analysis = g.analysis; save(K.history, hist); }
+    if (h) { h.analysis = g.analysis; h.synced = false; save(K.history, hist); syncHistory(); }
     out.textContent = accText(g);
     btn.disabled = false;
     btn.textContent = 'Открыть разбор';
@@ -633,7 +652,7 @@ function openAnalysis() {
 }
 
 // ---------- просмотр партии из истории ----------
-function openReview(h) {
+function openReview(h, meName = null) {
   let { moves, player } = h;
   if (!moves) { // записи до этой версии хранили только PGN
     const c = new Chess();
@@ -644,7 +663,8 @@ function openReview(h) {
   const other = player === 'w' ? 'b' : 'w';
   const winner = h.outcome === 'draw' ? null : h.outcome === 'win' ? player : other;
   const date = new Date(h.date).toLocaleDateString('ru-RU');
-  review = { id: h.id, moves, player, analysis: h.analysis || null, result: { winner, reason: h.reason }, title: `${date}, ${h.opponent}${h.opening ? ' · ' + h.opening : ''}` };
+  review = { id: h.id, moves, player, analysis: h.analysis || null, result: { winner, reason: h.reason }, title: `${date}, ${h.opponent}`, opp: h.opponent, sub: [date, h.opening].filter(Boolean).join(' · '), me: meName };
+  showTab(boardTab, false);
   viewPly = null;
   $('dlg-history').close();
   render();
@@ -732,10 +752,7 @@ $('set-sf-comments').onchange = (e) => { settings.sfComments = e.target.checked;
 $('set-comment-model').onchange = (e) => { settings.commentModel = e.target.value; saveSettings(); };
 $('set-sound').onchange = (e) => { settings.sound = e.target.checked; saveSettings(); };
 $('set-evalbar').onchange = (e) => { settings.evalBar = e.target.checked; saveSettings(); render(); updateEval(); };
-$('btn-settings-close').onclick = () => {
-  $('dlg-settings').close();
-  if (!game) openNewGame();
-};
+$('btn-settings-close').onclick = () => $('dlg-settings').close();
 
 // ---------- новая партия ----------
 function renderNewGame() {
@@ -759,14 +776,20 @@ function openNewGame() {
   renderNewGame();
   $('dlg-new').showModal();
 }
-$('new-mode').onclick = (e) => { if (e.target.dataset.v) { settings.mode = e.target.dataset.v; renderNewGame(); } };
-$('new-color').onclick = (e) => { if (e.target.dataset.v) { settings.color = e.target.dataset.v; renderNewGame(); } };
+$('new-mode').onclick = (e) => { const v = e.target.closest('[data-v]')?.dataset.v; if (v) { settings.mode = v; renderNewGame(); } };
+$('new-color').onclick = (e) => { const v = e.target.closest('[data-v]')?.dataset.v; if (v) { settings.color = v; renderNewGame(); } };
 $('new-model').onchange = (e) => { settings.model = e.target.value; };
 $('new-claude-level').onchange = (e) => { settings.claudeLevel = e.target.value; };
 $('new-sf-level').onchange = (e) => { settings.sfLevel = e.target.value; renderNewGame(); };
 $('new-elo').oninput = (e) => { settings.elo = +e.target.value; $('new-elo-val').textContent = settings.elo; };
 $('btn-new-cancel').onclick = () => $('dlg-new').close();
-$('btn-new-start').onclick = () => { saveSettings(); $('dlg-new').close(); if (settings.mode === 'puzzle') newPuzzle(); else newGame(); };
+$('btn-new-start').onclick = () => {
+  saveSettings();
+  $('dlg-new').close();
+  boardTab = settings.mode === 'puzzle' ? 'puzzle' : 'game';
+  showTab(boardTab, false);
+  if (boardTab === 'puzzle') newPuzzle(); else newGame();
+};
 
 $('btn-new').onclick = () => {
   if (review) closeReview();
@@ -846,6 +869,7 @@ function importGame(pgn) {
     };
     hist.unshift(h);
     save(K.history, hist.slice(0, 300));
+    syncHistory();
   }
   $('dlg-import').close();
   openReview(h);
@@ -890,7 +914,7 @@ async function loadChesscom() {
   }
 }
 
-$('btn-import').onclick = () => {
+$('btn-import').onclick = $('btn-more-import').onclick = () => {
   $('dlg-history').close();
   $('imp-user').value = settings.chesscomUser;
   $('imp-status').textContent = '';
@@ -900,7 +924,7 @@ $('btn-import').onclick = () => {
 };
 $('btn-imp-load').onclick = loadChesscom;
 $('imp-user').onkeydown = (e) => { if (e.key === 'Enter') loadChesscom(); };
-$('imp-color').onclick = (e) => { if (e.target.dataset.v) { impColor = e.target.dataset.v; renderImportColor(); } };
+$('imp-color').onclick = (e) => { const v = e.target.closest('[data-v]')?.dataset.v; if (v) { impColor = v; renderImportColor(); } };
 $('btn-imp-pgn').onclick = () => { const v = $('imp-pgn').value; if (v.trim()) importGame(v); };
 $('btn-imp-close').onclick = () => $('dlg-import').close();
 
@@ -910,13 +934,80 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
   navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
 
+// ---------- вкладки ----------
+function showScreen(name) {
+  for (const s of document.querySelectorAll('.screen')) s.hidden = s.id !== 'scr-' + name;
+  window.scrollTo(0, 0);
+}
+
+// t: game | puzzle | profile | friends | more | person; load = подгрузить слот партии/задачи на доску
+function showTab(t, load = true) {
+  for (const b of $('tabs').children) b.classList.toggle('on', b.dataset.tab === (t === 'person' ? 'friends' : t));
+  const board = t === 'game' || t === 'puzzle';
+  showScreen(board ? 'game' : t);
+  if (t === 'profile') renderProfile();
+  if (t === 'friends') renderFriends();
+  if (board && load && (t !== boardTab || review)) switchBoard(t);
+}
+
+function switchBoard(t) {
+  boardTab = t;
+  review = null;
+  token++;
+  busy = false;
+  viewPly = null;
+  hint = null;
+  hideError();
+  game = load(t === 'puzzle' ? K.pzGame : K.game, null);
+  render();
+  if (!game) return t === 'puzzle' ? newPuzzle() : openNewGame();
+  render();
+  updateEval();
+  if (!game.result) maybeAiTurn();
+}
+
+$('tabs').onclick = (e) => { const t = e.target.closest('[data-tab]')?.dataset.tab; if (t) showTab(t); };
+
+// Неотправленные партии уходят в аккаунт; synced ставится только после ответа сервера
+async function syncHistory() {
+  if (!cloud.me) return;
+  try {
+    const done = new Set((await cloud.uploadGames(load(K.history, []))).map((h) => h.id));
+    if (!done.size) return;
+    const hist = load(K.history, []);
+    for (const h of hist) if (done.has(h.id)) h.synced = true; // shortcut: правка разбора во время загрузки потеряет флаг, редкость
+    save(K.history, hist);
+  } catch (e) {
+    console.warn('Синхронизация не удалась:', e.message);
+  }
+}
+
+initSocial({
+  history: () => load(K.history, []),
+  pz: () => pz,
+  openReview,
+  showTab,
+});
+cloud.init(() => {
+  if (cloud.me) {
+    if (pz.rating !== cloud.me.puzzle_rating || pz.solved !== cloud.me.puzzles_solved) {
+      // задачи: берём лучшее из устройства и аккаунта
+      if (cloud.me.puzzles_solved > pz.solved) { pz.rating = cloud.me.puzzle_rating; pz.solved = cloud.me.puzzles_solved; savePz(); }
+      else cloud.savePuzzles(pz.rating, pz.solved).catch(() => {});
+    }
+    syncHistory();
+  }
+  if (!$('scr-profile').hidden) renderProfile();
+  if (!$('scr-friends').hidden) renderFriends();
+  if (game) render();
+});
+
+showTab('game', false);
 if (game) {
   render();
   updateEval();
   if (!game.result) maybeAiTurn();
-} else if (!apiKey) {
-  renderSettings();
-  $('dlg-settings').showModal();
 } else {
+  render();
   openNewGame();
 }

@@ -1,0 +1,217 @@
+// Экраны «Профиль», «Друзья» и чужой профиль. Данные: локальная история (свой профиль) или Supabase.
+import * as cloud from './cloud.js';
+import * as S from './stats.js';
+
+const $ = (id) => document.getElementById(id);
+// Всё, что пришло с сервера или из PGN, экранируем: чужие строки не должны стать HTML
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const RES = { win: 'Победа', loss: 'Поражение', draw: 'Ничья' };
+
+let D; // {history(), pz(), openReview(h, meName), showTab(t), afterAuth()}
+let back = 'friends';
+
+export function initSocial(deps) {
+  D = deps;
+  let t;
+  $('fr-search').oninput = () => { clearTimeout(t); t = setTimeout(searchPeople, 300); };
+}
+
+function profileHtml({ name, sub, rows, puzzleRating, puzzlesSolved }) {
+  const s = S.summarize(rows);
+  const b = s.bots;
+  const pct = (x) => (b.total ? (x / b.total) * 100 : 0);
+  const groups = s.groups.map((g) => `<tr><td>${esc(g.label)}</td><td class="n res-win">${g.win}</td><td class="n res-loss">${g.loss}</td><td class="n">${g.draw}</td></tr>`).join('');
+  return `<div class="prof-head"><div class="ava big me">${esc(name[0]?.toUpperCase() || '?')}</div>
+      <div><h1>${esc(name)}</h1><div class="muted small-text">${esc(sub)}</div></div></div>
+    <div class="section-title">Партии против ботов</div>
+    <div class="tiles">
+      <div class="tile"><b>${b.total}</b><span>сыграно</span></div>
+      <div class="tile win"><b>${b.win}</b><span>побед</span></div>
+      <div class="tile loss"><b>${b.loss}</b><span>поражений</span></div>
+      <div class="tile"><b>${b.draw}</b><span>ничьих</span></div>
+    </div>
+    <div class="wl"><i style="width:${pct(b.win)}%;background:var(--accent)"></i><i style="width:${pct(b.draw)}%;background:#8b8987"></i><i style="width:${pct(b.loss)}%;background:#e5604f"></i></div>
+    <div class="tiles" style="grid-template-columns:1fr 1fr">
+      <div class="tile"><b>${puzzleRating ?? 1500}</b><span>рейтинг в задачах</span></div>
+      <div class="tile"><b>${puzzlesSolved ?? 0}</b><span>задач решено</span></div>
+    </div>
+    ${groups ? `<div class="card"><table><tr><th>Соперник</th><th class="n">В</th><th class="n">П</th><th class="n">Н</th></tr>${groups}</table>
+      ${s.imported ? `<p class="muted small-text">Партии с chess.com (${s.imported}) в счёт против ботов не входят.</p>` : ''}</div>` : ''}`;
+}
+
+function gamesList(el, games, meName) {
+  if (!games.length) { el.innerHTML = '<p class="muted">Партий пока нет.</p>'; return; }
+  el.innerHTML = '';
+  for (const h of games) {
+    const b = document.createElement('button');
+    b.className = 'person';
+    b.innerHTML = `<div class="grow"><div><b class="res-${esc(h.outcome)}">${RES[h.outcome] || ''}</b> · ${esc(h.opponent)}</div>
+      <div class="tag">${new Date(h.date).toLocaleDateString('ru-RU')} · ${esc(h.reason)}${h.analysis ? ' · есть разбор' : ''}</div></div><span class="muted">›</span>`;
+    b.onclick = () => D.openReview(h, meName);
+    el.appendChild(b);
+  }
+}
+
+// ---------- свой профиль ----------
+export function renderProfile() {
+  const el = $('scr-profile');
+  const pz = D.pz();
+  const hist = D.history();
+  el.innerHTML = profileHtml({
+    name: cloud.me?.username || 'Вы',
+    sub: cloud.me ? 'Профиль виден другим игрокам' : 'Без аккаунта: статистика только на этом устройстве',
+    rows: S.rowsFromHistory(hist), puzzleRating: pz.rating, puzzlesSolved: pz.solved,
+  }) + accountHtml() + '<div class="section-title">Последние партии</div><div id="my-games"></div>';
+  gamesList($('my-games'), hist.filter((h) => h.moves?.length).slice(0, 30), null);
+  wireAccount();
+}
+
+function accountHtml() {
+  if (!cloud.enabled) return '<div class="card muted small-text">Аккаунты и друзья заработают, когда подключим сервер.</div>';
+  if (cloud.me) return '<div class="card row" style="align-items:center;margin-top:12px"><span class="muted small-text">Партии сохраняются в аккаунт и видны друзьям.</span><button id="au-out" class="small" style="flex:none">Выйти</button></div>';
+  return `<div class="card auth"><b>Аккаунт для друзей</b><p class="muted small-text">Войди, чтобы друзья видели твои партии и статистику.</p>
+    <input id="au-email" type="email" placeholder="Почта" autocomplete="email" autocapitalize="off">
+    <input id="au-pass" type="password" placeholder="Пароль, от 6 символов" autocomplete="current-password">
+    <input id="au-name" type="text" placeholder="Ник (нужен только при регистрации)" autocomplete="username" autocapitalize="off" spellcheck="false">
+    <p id="au-msg" class="small-text warn"></p>
+    <div class="row"><button id="au-up">Регистрация</button><button id="au-in" class="primary">Войти</button></div></div>`;
+}
+
+function wireAccount() {
+  const out = $('au-out');
+  if (out) out.onclick = async () => { try { await cloud.signOut(); } catch (e) { alert(e.message); } };
+  if (!$('au-in')) return;
+  const run = async (fn) => {
+    const msg = $('au-msg');
+    msg.textContent = '';
+    const email = $('au-email').value.trim();
+    const pass = $('au-pass').value;
+    if (!email || !pass) { msg.textContent = 'Введи почту и пароль.'; return; }
+    for (const b of [$('au-in'), $('au-up')]) b.disabled = true;
+    try {
+      await fn(email, pass);
+    } catch (e) {
+      msg.textContent = e.message;
+    }
+    for (const b of [$('au-in'), $('au-up')]) if (b) b.disabled = false;
+  };
+  $('au-in').onclick = () => run((e, p) => cloud.signIn(e, p));
+  $('au-up').onclick = () => run(async (e, p) => {
+    const r = await cloud.signUp(e, p, $('au-name').value.trim());
+    if (r.needConfirm) $('au-msg').textContent = 'Готово. Открой письмо на почте, подтверди адрес и потом нажми «Войти».';
+  });
+}
+
+// ---------- друзья ----------
+const personRow = (p, actions = '') => `<div class="ava">${esc(p.username[0].toUpperCase())}</div>
+  <div class="grow"><b>${esc(p.username)}</b><div class="tag">Задачи: ${p.puzzle_rating ?? 1500}</div></div>${actions}`;
+
+export async function renderFriends() {
+  const need = $('friends-need');
+  const box = $('friends-box');
+  const ready = cloud.enabled && cloud.me;
+  need.hidden = !!ready;
+  box.hidden = !ready;
+  if (!ready) {
+    need.textContent = cloud.enabled
+      ? 'Войди во вкладке «Профиль», чтобы искать игроков и добавлять друзей.'
+      : 'Друзья заработают, когда подключим сервер.';
+    return;
+  }
+  const list = $('fr-list');
+  list.innerHTML = '<p class="muted">Загрузка…</p>';
+  let all;
+  try { all = await cloud.friends(); } catch (e) { list.textContent = e.message; return; }
+  list.innerHTML = '';
+  const section = (title, people, actions) => {
+    if (!people.length) return;
+    list.insertAdjacentHTML('beforeend', `<div class="section-title">${title}</div>`);
+    for (const p of people) {
+      const b = document.createElement('div');
+      b.className = 'person';
+      b.innerHTML = personRow(p, actions(p));
+      b.onclick = (e) => {
+        const act = e.target.closest('[data-act]')?.dataset.act;
+        if (act) friendAction(act, p.id).then(renderFriends);
+        else openPerson(p);
+      };
+      list.appendChild(b);
+    }
+  };
+  section('Заявки в друзья', all.filter((p) => p.status === 'incoming'),
+    () => '<button class="small primary" data-act="accept">Принять</button><button class="small" data-act="remove">✕</button>');
+  section('Друзья', all.filter((p) => p.status === 'friend'), () => '<span class="muted">›</span>');
+  section('Отправленные заявки', all.filter((p) => p.status === 'outgoing'), () => '<button class="small" data-act="remove">Отменить</button>');
+  if (!all.length) list.innerHTML = '<p class="muted">Друзей пока нет. Найди игрока по нику выше.</p>';
+}
+
+async function friendAction(act, id) {
+  try {
+    if (act === 'add') await cloud.addFriend(id);
+    else if (act === 'accept') await cloud.acceptFriend(id);
+    else if (act === 'remove') {
+      if (!confirm('Удалить из друзей или отменить заявку?')) return;
+      await cloud.removeFriend(id);
+    }
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
+async function searchPeople() {
+  const out = $('fr-results');
+  const q = $('fr-search').value;
+  if (!q.trim()) { out.innerHTML = ''; return; }
+  try {
+    const people = (await cloud.search(q)).filter((p) => p.id !== cloud.me?.id);
+    if ($('fr-search').value !== q) return;
+    out.innerHTML = people.length ? '' : '<p class="muted">Никого не нашли.</p>';
+    for (const p of people) {
+      const b = document.createElement('button');
+      b.className = 'person';
+      b.innerHTML = personRow(p, '<span class="muted">›</span>');
+      b.onclick = () => openPerson(p);
+      out.appendChild(b);
+    }
+  } catch (e) {
+    out.textContent = e.message;
+  }
+}
+
+// ---------- чужой профиль ----------
+export async function openPerson(p) {
+  back = 'friends';
+  D.showTab('person');
+  const el = $('scr-person');
+  el.innerHTML = '<button class="link" id="pp-back">‹ Назад</button><p class="muted">Загрузка…</p>';
+  $('pp-back').onclick = () => D.showTab(back);
+  let rows, status, games;
+  try {
+    [rows, status, games] = await Promise.all([
+      cloud.statsOf(p.id),
+      cloud.friends().then((f) => f.find((x) => x.id === p.id)?.status || null),
+      cloud.gamesOf(p.id),
+    ]);
+  } catch (e) {
+    el.insertAdjacentHTML('beforeend', `<p class="warn">${esc(e.message)}</p>`);
+    return;
+  }
+  const btn = {
+    null: '<button class="primary" data-act="add">Добавить в друзья</button>',
+    outgoing: '<button data-act="remove">Заявка отправлена · отменить</button>',
+    incoming: '<button class="primary" data-act="accept">Принять заявку</button>',
+    friend: '<button data-act="remove">Удалить из друзей</button>',
+  }[status];
+  el.innerHTML = '<button class="link" id="pp-back">‹ Назад</button>'
+    + profileHtml({ name: p.username, sub: status === 'friend' ? 'Ваш друг' : 'Игрок', rows, puzzleRating: p.puzzle_rating, puzzlesSolved: p.puzzles_solved })
+    + `<div class="row" id="pp-act">${btn}</div><div class="section-title">Партии</div><div id="pp-games"></div>`;
+  $('pp-back').onclick = () => D.showTab(back);
+  $('pp-act').onclick = async (e) => {
+    const act = e.target.closest('[data-act]')?.dataset.act;
+    if (!act) return;
+    await friendAction(act, p.id);
+    openPerson(p);
+  };
+  if (status === 'friend') gamesList($('pp-games'), games, p.username);
+  else $('pp-games').innerHTML = '<p class="muted">Партии видны только друзьям.</p>';
+}

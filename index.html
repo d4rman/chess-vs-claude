@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="robots" content="noindex, nofollow">
-  <meta name="theme-color" content="#161512">
+  <meta name="theme-color" content="#262421">
   <meta name="color-scheme" content="dark">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
@@ -17,59 +17,92 @@
 </head>
 <body>
   <div id="app">
-    <header class="top">
-      <div id="matchup"></div>
-      <div id="cost" class="muted"></div>
-    </header>
-
-    <div class="board-row">
-      <div id="evalbar" hidden><div id="evalfill"></div><span id="evaltext"></span></div>
-      <div id="board"></div>
-    </div>
-
-    <div class="nav">
-      <button id="nav-first" aria-label="В начало">&laquo;</button>
-      <button id="nav-prev" aria-label="Ход назад">&lsaquo;</button>
-      <button id="nav-next" aria-label="Ход вперёд">&rsaquo;</button>
-      <button id="nav-last" aria-label="К текущей позиции">&raquo;</button>
-      <button id="btn-hint" class="hint">Подсказка</button>
-    </div>
-    <div id="review-bar" class="row" hidden>
-      <button id="btn-review-analyze">Разбор партии</button>
-      <button id="btn-review-close" class="primary">Закрыть просмотр</button>
-    </div>
-
-    <div id="puzzle-bar" class="row" hidden>
-      <button id="btn-pz-solution">Решение</button>
-      <button id="btn-pz-next" class="primary">Следующая задача</button>
-    </div>
-
-    <div id="review-top" hidden>
-      <svg id="graph" preserveAspectRatio="none" role="img" aria-label="График оценки"></svg>
-      <div id="move-card"></div>
-    </div>
-
-    <div id="status"></div>
-    <div id="comment" hidden></div>
-    <div id="error" hidden><span id="error-text"></span> <button id="btn-retry" class="small">Повторить</button></div>
-
-    <nav class="actions">
-      <button id="btn-new">Новая</button>
-      <button id="btn-undo">Отменить</button>
-      <button id="btn-resign">Сдаться</button>
-      <button id="btn-history">История</button>
-      <button id="btn-settings">Настройки</button>
-    </nav>
-
-    <section id="review-summary" hidden>
-      <div class="acc">
-        <div><div class="acc-val" id="acc-me"></div><div class="muted">Вы, точность</div></div>
-        <div><div class="acc-val" id="acc-op"></div><div class="muted">Соперник</div></div>
+    <section id="scr-game" class="screen">
+      <div class="player">
+        <div class="ava" id="ava-top">&#9822;</div>
+        <div class="pname"><b id="matchup"></b><span id="sub-top" class="muted"></span></div>
       </div>
-      <table id="cls-table"></table>
+      <div class="board-row">
+        <div id="evalbar" hidden><div id="evalfill"></div><span id="evaltext"></span></div>
+        <div id="board"></div>
+      </div>
+      <div class="player">
+        <div class="ava me" id="ava-me">Я</div>
+        <div class="pname"><b id="me-name">Вы</b><span id="cost" class="muted"></span></div>
+      </div>
+
+      <div class="nav">
+        <button id="nav-first" aria-label="В начало">&laquo;</button>
+        <button id="nav-prev" aria-label="Ход назад">&lsaquo;</button>
+        <button id="nav-next" aria-label="Ход вперёд">&rsaquo;</button>
+        <button id="nav-last" aria-label="К текущей позиции">&raquo;</button>
+      </div>
+      <div id="review-bar" class="row" hidden>
+        <button id="btn-review-analyze">Разбор партии</button>
+        <button id="btn-review-close" class="primary">Закрыть просмотр</button>
+      </div>
+      <div id="puzzle-bar" class="row" hidden>
+        <button id="btn-pz-solution">Решение</button>
+        <button id="btn-pz-next" class="primary">Следующая задача</button>
+      </div>
+
+      <div id="review-top" hidden>
+        <svg id="graph" preserveAspectRatio="none" role="img" aria-label="График оценки"></svg>
+        <div id="move-card"></div>
+      </div>
+
+      <div id="status"></div>
+      <div id="comment" hidden></div>
+      <div id="error" hidden><span id="error-text"></span> <button id="btn-retry" class="small">Повторить</button></div>
+
+      <nav class="toolbar">
+        <button id="btn-new"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>Новая</span></button>
+        <button id="btn-undo"><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg><span>Отменить</span></button>
+        <button id="btn-hint"><svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.6.6 1 1.4 1 2.5h6c0-1.1.4-1.9 1-2.5A6 6 0 0 0 12 3z"/></svg><span id="hint-label">Подсказка</span></button>
+        <button id="btn-resign"><svg viewBox="0 0 24 24"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></svg><span>Сдаться</span></button>
+      </nav>
+
+      <section id="review-summary" hidden>
+        <div class="acc">
+          <div><div class="acc-val" id="acc-me"></div><div class="muted">Вы, точность</div></div>
+          <div><div class="acc-val" id="acc-op"></div><div class="muted">Соперник</div></div>
+        </div>
+        <table id="cls-table"></table>
+      </section>
+
+      <ol id="moves"></ol>
     </section>
 
-    <ol id="moves"></ol>
+    <section id="scr-profile" class="screen page" hidden></section>
+
+    <section id="scr-friends" class="screen page" hidden>
+      <h1>Друзья</h1>
+      <p id="friends-need" class="card muted" hidden></p>
+      <div id="friends-box">
+        <input id="fr-search" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Найти игрока по нику">
+        <div id="fr-results"></div>
+        <div id="fr-list"></div>
+      </div>
+    </section>
+
+    <section id="scr-person" class="screen page" hidden></section>
+
+    <section id="scr-more" class="screen page" hidden>
+      <h1>Ещё</h1>
+      <div class="menu">
+        <button id="btn-more-import"><b>Разбор партии с chess.com</b><span class="muted">По нику или вставкой PGN, бесплатно</span></button>
+        <button id="btn-history"><b>История партий</b><span class="muted">Все партии, PGN и разборы</span></button>
+        <button id="btn-settings"><b>Настройки</b><span class="muted">Ключ Claude, звук, шкала оценки</span></button>
+      </div>
+    </section>
+
+    <nav id="tabs">
+      <button data-tab="game"><svg viewBox="0 0 24 24"><circle cx="12" cy="6" r="3"/><path d="M10 9.5 9 15h6l-1-5.5M7 21h10l-1-6H8z"/></svg>Игра</button>
+      <button data-tab="puzzle"><svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>Задачи</button>
+      <button data-tab="profile"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Профиль</button>
+      <button data-tab="friends"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2 20a7 7 0 0 1 14 0"/><circle cx="17" cy="9" r="2.5"/><path d="M17 14a5 5 0 0 1 5 5"/></svg>Друзья</button>
+      <button data-tab="more"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg>Ещё</button>
+    </nav>
   </div>
 
   <dialog id="dlg-settings">
@@ -98,10 +131,10 @@
 
   <dialog id="dlg-new">
     <h2>Новая партия</h2>
-    <div class="seg" id="new-mode">
-      <button data-v="claude">Против Claude</button>
-      <button data-v="stockfish">Против Stockfish</button>
-      <button data-v="puzzle">Задачи</button>
+    <div class="modes" id="new-mode">
+      <button data-v="stockfish"><b>Против Stockfish</b><span>Движок на телефоне, бесплатно</span></button>
+      <button data-v="claude"><b>Против Claude</b><span>ИИ с комментариями, нужен ключ</span></button>
+      <button data-v="puzzle"><b>Задачи</b><span>База Lichess, рейтинг</span></button>
     </div>
     <p id="new-pz" class="muted" hidden></p>
     <div id="new-claude">

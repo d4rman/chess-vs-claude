@@ -1,0 +1,129 @@
+// Аккаунты, профили, друзья и партии в Supabase. Ключ в config.js публичный (publishable):
+// доступ к данным режут правила RLS из supabase/schema.sql, а не секретность ключа.
+import { createClient } from '@supabase/supabase-js';
+import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
+
+export const enabled = !!(SUPABASE_URL && SUPABASE_KEY);
+const sb = enabled ? createClient(SUPABASE_URL, SUPABASE_KEY) : null;
+
+export let me = null; // {id, username, puzzle_rating, puzzles_solved}
+
+const RU = [
+  [/invalid login credentials/i, 'Неверная почта или пароль.'],
+  [/email not confirmed/i, 'Почта не подтверждена. Открой письмо от Supabase и нажми ссылку.'],
+  [/already registered/i, 'Эта почта уже зарегистрирована. Войди.'],
+  [/database error saving new user/i, 'Этот ник уже занят или в нём есть недопустимые символы.'],
+  [/password should be at least/i, 'Пароль слишком короткий: нужно минимум 6 символов.'],
+  [/rate limit|too many/i, 'Слишком много попыток. Подожди минуту.'],
+  [/failed to fetch|network/i, 'Нет связи с сервером.'],
+  [/duplicate key/i, 'Уже есть.'],
+];
+function fail(error) {
+  const msg = error?.message || String(error);
+  throw new Error((RU.find(([re]) => re.test(msg)) || [null, 'Ошибка сервера: ' + msg])[1]);
+}
+const ok = ({ data, error }) => { if (error) fail(error); return data; };
+const need = () => { if (!me) throw new Error('Сначала войди в аккаунт.'); };
+
+async function loadMe(session) {
+  me = session?.user
+    ? ok(await sb.from('profiles').select('*').eq('id', session.user.id).maybeSingle())
+    : null;
+}
+
+// onChange вызывается при входе, выходе и на старте
+export function init(onChange) {
+  if (!enabled) return;
+  sb.auth.onAuthStateChange((_event, session) => {
+    // вызовы Supabase внутри колбэка блокируют клиент: откладываем
+    setTimeout(async () => {
+      try { await loadMe(session); } catch { me = null; }
+      onChange();
+    }, 0);
+  });
+}
+
+export const USERNAME_RE = /^[A-Za-z0-9_]{3,20}$/;
+
+export async function signUp(email, password, username) {
+  if (!USERNAME_RE.test(username)) throw new Error('Ник: 3-20 символов, латиница, цифры и _.');
+  const taken = ok(await sb.from('profiles').select('id').ilike('username', username.replace(/_/g, '\\_')).maybeSingle());
+  if (taken) throw new Error('Этот ник уже занят.');
+  const data = ok(await sb.auth.signUp({
+    email, password,
+    options: { data: { username }, emailRedirectTo: location.origin + location.pathname },
+  }));
+  return { needConfirm: !data.session };
+}
+export async function signIn(email, password) { ok(await sb.auth.signInWithPassword({ email, password })); }
+export async function signOut() { ok(await sb.auth.signOut()); }
+
+// ---------- партии ----------
+const row = (h) => ({
+  user_id: me.id, id: String(h.id), played_at: h.date, mode: h.mode, opponent: h.opponent, grp: h.group,
+  outcome: h.outcome, reason: h.reason, player: h.player, moves: h.moves, analysis: h.analysis || null, opening: h.opening || null,
+});
+// запись сервера -> формат локальной истории
+export const fromRow = (r) => ({
+  id: r.id, date: r.played_at, mode: r.mode, opponent: r.opponent, group: r.grp, outcome: r.outcome,
+  reason: r.reason, player: r.player, moves: r.moves, analysis: r.analysis, opening: r.opening, pgn: '',
+});
+
+// Загружает партии с флагом !synced; возвращает число загруженных
+export async function uploadGames(list) {
+  need();
+  const todo = list.filter((h) => !h.synced && h.moves?.length && h.player);
+  for (let i = 0; i < todo.length; i += 50) {
+    ok(await sb.from('games').upsert(todo.slice(i, i + 50).map(row), { onConflict: 'user_id,id' }));
+  }
+  return todo;
+}
+
+export async function savePuzzles(rating, solved) {
+  if (!me) return;
+  ok(await sb.from('profiles').update({ puzzle_rating: rating, puzzles_solved: solved }).eq('id', me.id));
+}
+
+export async function gamesOf(uid, limit = 50) {
+  return ok(await sb.from('games').select('*').eq('user_id', uid).order('played_at', { ascending: false }).limit(limit)).map(fromRow);
+}
+export async function statsOf(uid) { return ok(await sb.rpc('profile_stats', { uid })); }
+
+// ---------- люди и друзья ----------
+export async function search(q) {
+  q = q.trim();
+  if (!q) return [];
+  return ok(await sb.from('profiles').select('id, username, puzzle_rating, puzzles_solved')
+    .ilike('username', q.replace(/[%_\\]/g, (c) => '\\' + c) + '%').order('username').limit(20));
+}
+export async function profileByName(name) {
+  return ok(await sb.from('profiles').select('*').ilike('username', name.replace(/[%_\\]/g, (c) => '\\' + c)).maybeSingle());
+}
+
+// [{id, username, puzzle_rating, status: 'friend'|'incoming'|'outgoing'}]
+export async function friends() {
+  need();
+  const links = ok(await sb.from('friendships').select('*'));
+  if (!links.length) return [];
+  const other = (f) => (f.requester === me.id ? f.addressee : f.requester);
+  const people = ok(await sb.from('profiles').select('id, username, puzzle_rating, puzzles_solved').in('id', links.map(other)));
+  return links.map((f) => ({
+    ...people.find((p) => p.id === other(f)),
+    status: f.status === 'accepted' ? 'friend' : f.requester === me.id ? 'outgoing' : 'incoming',
+  })).filter((p) => p.username);
+}
+
+export async function addFriend(uid) {
+  need();
+  const incoming = ok(await sb.from('friendships').select('*').eq('requester', uid).eq('addressee', me.id).maybeSingle());
+  if (incoming) return acceptFriend(uid);
+  ok(await sb.from('friendships').insert({ requester: me.id, addressee: uid }));
+}
+export async function acceptFriend(uid) {
+  need();
+  ok(await sb.from('friendships').update({ status: 'accepted' }).eq('requester', uid).eq('addressee', me.id));
+}
+export async function removeFriend(uid) {
+  need();
+  ok(await sb.from('friendships').delete().or(`and(requester.eq.${me.id},addressee.eq.${uid}),and(requester.eq.${uid},addressee.eq.${me.id})`));
+}
