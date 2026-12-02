@@ -62,5 +62,5 @@ export const ANALYSIS_MOVETIME = 400;
 
 // Supabase (профили и друзья). Ключ publishable: он публичный по замыслу, данные защищают правила RLS.
 // Пусто = приложение работает без аккаунтов.
-export const SUPABASE_URL = '';
-export const SUPABASE_KEY = '';
+export const SUPABASE_URL = 'https://esmglhgzixfndzhhsmnv.supabase.co';
+export const SUPABASE_KEY = 'sb_publishable_nAcfqET2mSPFYB4ZoDwAeg_Kq5C47pp';
