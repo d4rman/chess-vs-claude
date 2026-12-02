@@ -315,3 +315,22 @@ test('тренер дебюта: теория, отклонение, книжн�
 test('достижения: тренировка дебюта не засчитывается', () => {
   assert.equal(A.unlocked([{ mode: 'stockfish', training: 'italian', player: 'b', moves: ['e4', 'c5'], date: 'x' }]).size, 0);
 });
+
+test('часы: первый ход бесплатный, добавка, остаток', async () => {
+  const K = await import('../src/clock.js');
+  assert.equal(K.makeClock('none'), null);
+  const c = K.makeClock('3+2');
+  K.afterMove(c, 'w', 1000); // белые сделали первый ход, часы пошли
+  assert.equal(c.w, 180000);
+  assert.equal(K.left(c, 'b', 'b', 6000), 175000);
+  K.afterMove(c, 'b', 6000);
+  assert.equal(c.b, 177000);
+  assert.equal(K.left(c, 'b', 'w', 99999), 177000);
+  assert.equal(K.fmt(177000), '2:57');
+  assert.equal(K.fmt(9500), '9.5');
+});
+
+test('статистика: партии вдвоём не считаются против ботов', async () => {
+  const S = await import('../src/stats.js');
+  assert.equal(S.rowsFromHistory([{ mode: 'local', group: 'Вдвоём', outcome: 'win' }]).length, 0);
+});

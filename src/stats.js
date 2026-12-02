@@ -2,6 +2,7 @@
 export const rowsFromHistory = (hist) => {
   const m = new Map();
   for (const h of hist) {
+    if (h.mode === 'local') continue; // партии вдвоём не против ботов
     const k = [h.mode, h.group, h.outcome].join('\u0000');
     m.set(k, (m.get(k) || 0) + 1);
   }

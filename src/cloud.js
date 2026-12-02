@@ -72,7 +72,7 @@ export const fromRow = (r) => ({
 // Загружает партии с флагом !synced; возвращает число загруженных
 export async function uploadGames(list) {
   need();
-  const todo = list.filter((h) => !h.synced && h.moves?.length && h.player);
+  const todo = list.filter((h) => !h.synced && h.mode !== 'local' && h.moves?.length && h.player); // в схеме только claude/stockfish/import
   for (let i = 0; i < todo.length; i += 50) {
     ok(await sb.from('games').upsert(todo.slice(i, i + 50).map(row), { onConflict: 'user_id,id' }));
   }

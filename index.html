@@ -21,6 +21,7 @@
       <div class="player">
         <div class="ava" id="ava-top">&#9822;</div>
         <div class="pname"><b id="matchup"></b><span id="sub-top" class="muted"></span></div>
+        <span class="clock" id="clock-top" hidden></span>
       </div>
       <div class="board-row">
         <div id="evalbar" hidden><div id="evalfill"></div><span id="evaltext"></span></div>
@@ -29,6 +30,7 @@
       <div class="player">
         <div class="ava me" id="ava-me">Я</div>
         <div class="pname"><b id="me-name">Вы</b><span id="cost" class="muted"></span></div>
+        <span class="clock" id="clock-me" hidden></span>
       </div>
 
       <div class="nav">
@@ -163,6 +165,7 @@
     <div class="modes" id="new-mode">
       <button data-v="stockfish"><b>Против Stockfish</b><span>Движок на телефоне, бесплатно</span></button>
       <button data-v="claude"><b>Против Claude</b><span>ИИ с комментариями, нужен ключ</span></button>
+      <button data-v="local"><b>Вдвоём</b><span>На одном телефоне, ход по очереди</span></button>
       <button data-v="puzzle"><b>Задачи</b><span>База Lichess, рейтинг</span></button>
     </div>
     <p id="new-pz" class="muted" hidden></p>
@@ -182,6 +185,12 @@
       <div id="bot-list" class="bots"></div>
       <button id="btn-bot-openings" class="small" style="width:100%;margin-top:10px"></button>
     </div>
+    <div id="new-local" hidden>
+      <label class="field">Подсказки белым <select id="new-local-w"></select></label>
+      <label class="field">Подсказки чёрным <select id="new-local-b"></select></label>
+      <p class="muted small-text">Подсказки по дебюту можно включить одному игроку или обоим: сначала ходы теории, потом советы движка до конца партии. Доска поворачивается к тому, чей ход.</p>
+    </div>
+    <label class="field" id="new-time-wrap">Контроль времени <select id="new-time"></select></label>
     <div class="seg" id="new-color">
       <button data-v="w">Белые</button>
       <button data-v="b">Чёрные</button>

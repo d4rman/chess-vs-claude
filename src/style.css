@@ -249,3 +249,8 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
 .bot.on { border-color: var(--accent); background: #2f3a26; box-shadow: none; }
 #comment.tip { font-style: normal; border-left: 3px solid var(--accent); background: #2a3324; }
 #botop-list .check { margin: 8px 0; }
+
+/* ---------- часы ---------- */
+.clock { margin-left: auto; font: 700 20px/1 ui-monospace, Consolas, monospace; background: #262421; color: var(--muted); padding: 7px 10px; border-radius: 6px; min-width: 76px; text-align: right; }
+.clock.run { background: #fff; color: #111; }
+.clock.low.run { background: #e04f3d; color: #fff; }

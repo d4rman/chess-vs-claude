@@ -7,6 +7,7 @@ import { Chess } from 'chess.js';
 import { MODELS, DEFAULT_MODEL, CLAUDE_LEVELS, SF_LEVELS, BOTS, DEFAULT_BOT, ENGINE_URL, EVAL_MOVETIME, ANALYSIS_MOVETIME } from './config.js';
 import { OPENINGS } from './openings.js';
 import * as Coach from './coach.js';
+import * as Clock from './clock.js';
 import * as L from './logic.js';
 import * as R from './review.js';
 import { callClaude, ApiError } from './claude.js';
@@ -28,7 +29,7 @@ let apiKey = localStorage.getItem(K.key) || '';
 const settings = {
   claudeComments: true, sfComments: false, commentModel: DEFAULT_MODEL, evalBar: true, sound: true,
   chesscomUser: '', mode: 'stockfish', model: DEFAULT_MODEL, claudeLevel: 'normal', sfLevel: 'medium', elo: 1800, color: 'w',
-  bot: DEFAULT_BOT, kind: 'play', train: 'italian', botOpenings: [],
+  bot: DEFAULT_BOT, kind: 'play', train: 'italian', botOpenings: [], time: 'none', localW: '', localB: '',
   ...load(K.settings, {}),
 };
 let totals = load(K.totals, { in: 0, out: 0, cost: 0 });
@@ -45,11 +46,14 @@ const engine = new Engine(ENGINE_URL);
 const persist = () => save(game?.mode === 'puzzle' ? K.pzGame : K.game, game);
 const saveSettings = () => save(K.settings, settings);
 const current = () => L.replay(game.moves, game.fen);
-const opponentLabel = (g) => g.mode === 'claude'
+const opponentLabel = (g) => g.mode === 'local' ? 'Партия вдвоём' : g.mode === 'claude'
   ? `Claude ${MODELS[g.model].label}`
   : g.bot ? `${BOTS[g.bot].name} (${BOTS[g.bot].elo})`
   : `Stockfish ${g.level === 'elo' ? 'Elo ' + g.elo : SF_LEVELS[g.level].label}`;
 const openingOf = (id) => OPENINGS.find((o) => o.id === id);
+const turnOf = (g) => ((g.fen?.split(' ')[1] === 'b') !== (g.moves.length % 2 === 1) ? 'b' : 'w');
+const undoneMoves = (g) => (g.mode === 'local' ? g.moves.slice(0, -1) : L.undoForPlayer(g.moves, g.player));
+const localOp = (g, s) => (g.local?.[s] ? `подсказки: ${openingOf(g.local[s])?.name}` : '');
 const randomMove = (chess) => { const m = chess.moves(); return m[Math.floor(Math.random() * m.length)]; };
 
 // ---------- доска ----------
@@ -81,6 +85,7 @@ function render() {
     for (const id of ['btn-undo', 'btn-resign', 'btn-hint']) $(id).disabled = true;
     for (const id of ['puzzle-bar', 'review-bar', 'review-top', 'review-summary', 'comment']) $(id).hidden = true;
     $('moves').innerHTML = '';
+    renderClocks();
     return;
   }
   const full = L.replay(g.moves, g.fen);
@@ -89,28 +94,33 @@ function render() {
   const chess = ply === g.moves.length ? full : displayed();
   const last = hist[ply - 1];
   const live = !review && ply === g.moves.length;
-  const myTurn = live && !g.result && !busy && chess.turn() === g.player;
+  const local = g.mode === 'local' && !review;
+  const side = local ? chess.turn() : g.player; // вдвоём: доска повёрнута к тому, чей ход
+  const myTurn = live && !g.result && !busy && chess.turn() === side;
+  const flip = cg.state.orientation !== L.colorName(side);
   cg.set({
-    orientation: L.colorName(g.player),
+    orientation: L.colorName(side),
     fen: chess.fen(),
     turnColor: L.colorName(chess.turn()),
     lastMove: last ? [last.from, last.to] : undefined,
     check: chess.inCheck(),
-    movable: { color: L.colorName(g.player), dests: myTurn ? L.destsOf(chess) : new Map() },
+    movable: { color: L.colorName(side), dests: myTurn ? L.destsOf(chess) : new Map() },
     drawable: { autoShapes: shapes(g, ply, chess.fen(), live) },
   });
+  if (flip) cg.redrawAll(); // иначе после переворота стрелки рисуются со старыми координатами
 
   const puzzle = !review && g.mode === 'puzzle';
-  $('matchup').textContent = review ? review.opp : puzzle ? `Задача, рейтинг ${g.rating}` : opponentLabel(g);
+  $('matchup').textContent = review ? review.opp : puzzle ? `Задача, рейтинг ${g.rating}` : local ? (side === 'w' ? 'Чёрные' : 'Белые') : opponentLabel(g);
   $('sub-top').textContent = review ? review.sub
     : puzzle ? (g.result ? '' : `Найдите ход за ${g.player === 'w' ? 'белых' : 'чёрных'}`)
+    : local ? localOp(g, side === 'w' ? 'b' : 'w')
     : `Вы играете ${L.colorRu(g.player)}${g.training ? ` · тренировка: ${openingOf(g.training)?.name}` : ''}`;
-  $('ava-top').textContent = review ? (review.opp[0] || '?').toUpperCase() : g.bot ? BOTS[g.bot].name[0] : { claude: 'C', stockfish: '♞', puzzle: '♔' }[g.mode];
-  const meName = review?.me || cloud.me?.username || 'Вы';
+  $('ava-top').textContent = review ? (review.opp[0] || '?').toUpperCase() : local ? (side === 'w' ? 'Ч' : 'Б') : g.bot ? BOTS[g.bot].name[0] : { claude: 'C', stockfish: '♞', puzzle: '♔' }[g.mode];
+  const meName = local ? (side === 'w' ? 'Белые' : 'Чёрные') : review?.me || cloud.me?.username || 'Вы';
   $('me-name').textContent = meName;
   $('ava-me').textContent = meName[0].toUpperCase();
   const t = review ? null : g.tokens;
-  $('cost').textContent = puzzle ? `Рейтинг ${pz.rating} · серия ${pz.streak}` : t && t.in + t.out ? `${t.in + t.out} ток · $${t.cost.toFixed(4)}` : '';
+  $('cost').textContent = local ? localOp(g, side) : puzzle ? `Рейтинг ${pz.rating} · серия ${pz.streak}` : t && t.in + t.out ? `${t.in + t.out} ток · $${t.cost.toFixed(4)}` : '';
 
   const st = $('status');
   st.classList.toggle('thinking', busy && !review);
@@ -120,6 +130,7 @@ function render() {
   else if (g.result) st.textContent = puzzle ? g.result.reason : resultTitle(g) + ': ' + g.result.reason;
   else if (viewing) st.textContent = viewing + 'Нажми » чтобы вернуться';
   else if (puzzle) st.textContent = `Найдите лучший ход за ${g.player === 'w' ? 'белых' : 'чёрных'}`;
+  else if (local) st.textContent = (chess.turn() === 'w' ? 'Ход белых' : 'Ход чёрных') + (chess.inCheck() ? '. Шах!' : '');
   else if (chess.turn() === g.player) st.textContent = chess.inCheck() ? 'Ваш ход. Шах!' : 'Ваш ход';
   else st.textContent = 'Ход соперника';
   renderReview(g, ply);
@@ -132,7 +143,7 @@ function render() {
   $('btn-review-analyze').hidden = !review || !!review.analysis;
   $('puzzle-bar').hidden = !puzzle;
   $('btn-pz-solution').disabled = !!g.result;
-  $('btn-undo').disabled = !!review || puzzle || !!g.result || L.undoForPlayer(g.moves, g.player).length === g.moves.length;
+  $('btn-undo').disabled = !!review || puzzle || !!g.result || !!g.clock || undoneMoves(g).length === g.moves.length;
   $('btn-resign').disabled = !!review || puzzle || !!g.result || g.moves.length === 0;
   $('btn-hint').disabled = !myTurn;
   $('nav-first').disabled = $('nav-prev').disabled = ply === 0;
@@ -141,7 +152,45 @@ function render() {
   renderMoves(hist.map((m) => m.san), g.analysis?.cls, ply, turn === 'b' ? 1 : 0, +no);
   if (g.analysis) { barCp = g.analysis.evals[ply]; }
   renderEvalBar();
+  renderClocks();
 }
+
+// Часы: нижние принадлежат стороне внизу доски
+function renderClocks() {
+  const g = review ? null : game;
+  const c = g?.clock;
+  for (const id of ['clock-top', 'clock-me']) $(id).hidden = !c;
+  if (!c) return;
+  const turn = g.result ? null : turnOf(g);
+  const bottom = cg.state.orientation[0];
+  const now = Date.now();
+  for (const [id, s] of [['clock-me', bottom], ['clock-top', bottom === 'w' ? 'b' : 'w']]) {
+    const ms = turn ? Clock.left(c, s, turn, now) : c[s];
+    $(id).textContent = Clock.fmt(ms);
+    $(id).classList.toggle('run', turn === s && c.at != null);
+    $(id).classList.toggle('low', ms < 20000);
+  }
+}
+
+// Флажок: проверяем время стороны, которая ходит
+setInterval(() => {
+  const g = game;
+  if (!g?.clock || g.result || g.clock.at == null) return;
+  if (!review) renderClocks();
+  const turn = turnOf(g);
+  if (Clock.left(g.clock, turn, turn, Date.now()) > 0) return;
+  g.clock[turn] = 0;
+  const other = turn === 'w' ? 'b' : 'w';
+  // shortcut: ничья только если у победителя один король; по FIDE ещё и когда мат невозможен (конь/слон), доделать при жалобах
+  const lone = !current().board().flat().some((p) => p && p.color === other && p.type !== 'k');
+  g.result = lone ? { winner: null, reason: 'Время вышло, у соперника нет материала для мата' } : { winner: other, reason: 'Время вышло' };
+  token++;
+  busy = false;
+  viewPly = null;
+  persist();
+  render();
+  finish();
+}, 200);
 
 // Стрелки: зелёная = подсказка или лучший ход вместо сыгранного; значок класса на поле хода
 let hint = null; // {fen, orig, dest}
@@ -327,6 +376,7 @@ function onUserMove(orig, dest) {
 }
 
 function applyMove(san) {
+  if (game.clock) Clock.afterMove(game.clock, turnOf(game), Date.now());
   game.moves.push(san);
   token++;
   viewPly = null;
@@ -346,6 +396,7 @@ function applyMove(san) {
 async function maybeAiTurn() {
   const chess = current();
   if (!game || game.result || busy) return;
+  if (game.mode === 'local') { if (game.comment?.tip) { game.comment = null; render(); } coachTip(); return; }
   if (chess.turn() === game.player) { coachTip(); return; }
   const my = token;
   busy = true;
@@ -411,7 +462,7 @@ async function engineMove(chess) {
   const r = await engine.search(chess.fen(), {
     skill: lv.skill ?? 20,
     elo: bot ? bot.uciElo || null : game.level === 'elo' ? game.elo : null,
-    movetime: lv.movetime,
+    movetime: game.clock ? Math.min(lv.movetime, Math.max(50, game.clock[chess.turn()] / 40)) : lv.movetime, // в блице бот не сжигает время
   });
   const m = r.uci && chess.moves({ verbose: true }).find((x) => x.from + x.to + (x.promotion || '') === r.uci);
   if (!m) throw new Error(`Stockfish вернул странный ход: ${r.uci}`);
@@ -504,13 +555,14 @@ $('btn-pz-solution').onclick = () => {
 
 // ---------- тренировка дебюта: теория, потом советы движка до конца партии ----------
 async function coachTip() {
-  if (!game?.training || game.result) return;
-  const o = openingOf(game.training);
-  if (!o) return;
+  if (!game || game.result) return;
   const chess = current();
+  const side = chess.turn();
+  const o = openingOf(game.mode === 'local' ? game.local?.[side] : game.training);
+  if (!o) return;
   const fen = chess.fen();
   const my = token;
-  const st = Coach.bookState(game.moves, o.moves.split(' '), game.player);
+  const st = Coach.bookState(game.moves, o.moves.split(' '), side);
   let san;
   let text;
   if (st.inBook) {
@@ -527,8 +579,8 @@ async function coachTip() {
     const head = d
       ? d.mine ? `Ты отошёл от теории: сыграл ${d.played}, по дебюту было ${d.expected}. ` : `Соперник свернул с теории (${d.played} вместо ${d.expected}). `
       : 'Дебют разыгран. ';
-    text = (game.coachMsg ? '' : head) + `Совет: ${san}. ${Coach.explainMove(m, game.moves.length)}`;
-    game.coachMsg = true;
+    text = (game.coachMsg?.[side] ? '' : head) + `Совет: ${san}. ${Coach.explainMove(m, game.moves.length)}`;
+    game.coachMsg = { ...game.coachMsg, [side]: true };
   }
   const mv = chess.move(san);
   hint = { fen, orig: mv.from, dest: mv.to };
@@ -580,7 +632,7 @@ async function commentate(gid) {
 // ---------- партия ----------
 function newGame() {
   const trainOp = settings.mode === 'stockfish' && settings.kind === 'train' ? openingOf(settings.train) : null;
-  const player = trainOp ? trainOp.side : settings.color === 'r' ? (Math.random() < 0.5 ? 'w' : 'b') : settings.color;
+  const player = settings.mode === 'local' ? 'w' : trainOp ? trainOp.side : settings.color === 'r' ? (Math.random() < 0.5 ? 'w' : 'b') : settings.color;
   game = {
     id: Date.now(),
     date: new Date().toISOString(),
@@ -591,6 +643,8 @@ function newGame() {
     bot: settings.mode === 'stockfish' ? settings.bot : null,
     training: settings.mode === 'stockfish' && settings.kind === 'train' ? settings.train : null,
     botOpenings: settings.mode === 'stockfish' ? settings.botOpenings.slice() : [],
+    local: settings.mode === 'local' ? { w: settings.localW || null, b: settings.localB || null } : null,
+    clock: settings.mode === 'stockfish' || settings.mode === 'local' ? Clock.makeClock(settings.time) : null,
     player,
     moves: [],
     comment: null,
@@ -609,8 +663,8 @@ function newGame() {
 }
 
 function undo() {
-  if (!game || game.result) return;
-  const nm = L.undoForPlayer(game.moves, game.player);
+  if (!game || game.result || game.clock) return;
+  const nm = undoneMoves(game);
   if (nm.length === game.moves.length) return;
   game.moves = nm;
   game.comment = null;
@@ -621,6 +675,7 @@ function undo() {
   persist();
   render();
   updateEval();
+  coachTip();
 }
 
 function resign() {
@@ -628,15 +683,19 @@ function resign() {
   token++;
   busy = false;
   viewPly = null;
-  game.result = { winner: game.player === 'w' ? 'b' : 'w', reason: 'Вы сдались' };
+  const loser = game.mode === 'local' ? turnOf(game) : game.player;
+  game.result = { winner: loser === 'w' ? 'b' : 'w', reason: game.mode === 'local' ? (loser === 'w' ? 'Белые сдались' : 'Чёрные сдались') : 'Вы сдались' };
   persist();
   render();
   finish();
 }
 
 const outcome = (g) => (g.result.winner == null ? 'draw' : g.result.winner === g.player ? 'win' : 'loss');
-const resultTitle = (g) => ({ win: 'Победа', loss: 'Поражение', draw: 'Ничья' })[outcome(g)];
+const resultTitle = (g) => (g.mode === 'local'
+  ? (g.result.winner ? `Победа ${g.result.winner === 'w' ? 'белых' : 'чёрных'}` : 'Ничья')
+  : ({ win: 'Победа', loss: 'Поражение', draw: 'Ничья' })[outcome(g)]);
 const pgnOf = (g) => {
+  if (g.mode === 'local') return L.buildPgn(g, 'Белые', 'Чёрные');
   const me = 'Я';
   const opp = opponentLabel(g);
   return L.buildPgn(g, g.player === 'w' ? me : opp, g.player === 'w' ? opp : me);
@@ -647,7 +706,7 @@ function finish() {
     const hist = load(K.history, []);
     const entry = {
       id: game.id, date: game.date, mode: game.mode, opponent: opponentLabel(game),
-      group: game.mode === 'claude' ? MODELS[game.model].label
+      group: game.mode === 'local' ? 'Вдвоём' : game.mode === 'claude' ? MODELS[game.model].label
         : game.bot ? `${BOTS[game.bot].name} ${BOTS[game.bot].elo}` : (game.level === 'elo' ? 'По Elo' : SF_LEVELS[game.level].label),
       training: game.training || null,
       outcome: outcome(game), reason: game.result.reason, pgn: pgnOf(game), cost: game.tokens.cost,
@@ -822,7 +881,9 @@ function renderNewGame() {
   for (const b of $('new-mode').children) b.classList.toggle('on', b.dataset.v === settings.mode);
   for (const b of $('new-color').children) b.classList.toggle('on', b.dataset.v === settings.color);
   $('new-claude').hidden = settings.mode !== 'claude';
-  $('new-color').hidden = settings.mode === 'puzzle';
+  $('new-color').hidden = settings.mode === 'puzzle' || settings.mode === 'local';
+  $('new-local').hidden = settings.mode !== 'local';
+  $('new-time-wrap').hidden = settings.mode !== 'stockfish' && settings.mode !== 'local';
   $('new-pz').hidden = settings.mode !== 'puzzle';
   $('new-pz').textContent = `Задачи из базы Lichess, без ИИ. Ваш рейтинг: ${pz.rating}, решено ${pz.solved} из ${pz.solved + pz.failed}.`;
   $('new-sf').hidden = settings.mode !== 'stockfish';
@@ -845,6 +906,12 @@ function openNewGame() {
   fillSelect($('new-claude-level'), CLAUDE_LEVELS, settings.claudeLevel);
   $('new-train').innerHTML = ['w', 'b'].map((side) => `<optgroup label="${side === 'w' ? 'За белых' : 'За чёрных'}">${OPENINGS.filter((o) => o.side === side).map((o) => `<option value="${o.id}">${o.name}</option>`).join('')}</optgroup>`).join('');
   $('new-train').value = settings.train;
+  for (const s of ['w', 'b']) {
+    $('new-local-' + s).innerHTML = '<option value="">Без подсказок</option>' + OPENINGS.filter((o) => o.side === s).map((o) => `<option value="${o.id}">${o.name}</option>`).join('');
+  }
+  $('new-local-w').value = settings.localW;
+  $('new-local-b').value = settings.localB;
+  fillSelect($('new-time'), Clock.TIME_CONTROLS, settings.time);
   renderNewGame();
   $('dlg-new').showModal();
 }
@@ -854,6 +921,9 @@ $('new-model').onchange = (e) => { settings.model = e.target.value; };
 $('new-claude-level').onchange = (e) => { settings.claudeLevel = e.target.value; };
 $('new-kind').onclick = (e) => { const v = e.target.closest('[data-v]')?.dataset.v; if (v) { settings.kind = v; renderNewGame(); } };
 $('new-train').onchange = (e) => { settings.train = e.target.value; renderNewGame(); };
+$('new-local-w').onchange = (e) => { settings.localW = e.target.value; };
+$('new-local-b').onchange = (e) => { settings.localB = e.target.value; };
+$('new-time').onchange = (e) => { settings.time = e.target.value; };
 $('bot-list').onclick = (e) => { const v = e.target.closest('[data-bot]')?.dataset.bot; if (v) { settings.bot = v; renderNewGame(); } };
 $('btn-bot-openings').onclick = () => {
   $('botop-list').innerHTML = ['w', 'b'].map((side) => `<div class="ach-group">${side === 'w' ? 'Дебюты белых' : 'Дебюты чёрных'}</div>`
