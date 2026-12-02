@@ -82,7 +82,7 @@ export function renderProfile() {
     name: cloud.me?.username || 'Вы',
     sub: cloud.me ? 'Профиль виден другим игрокам' : 'Без аккаунта: статистика только на этом устройстве',
     rows: S.rowsFromHistory(hist), puzzleRating: pz.rating, puzzlesSolved: pz.solved,
-  }) + accountHtml() + achHtml(D.achievements().ids, D.achievements().counts)
+  }) + D.rankedCard() + accountHtml() + achHtml(D.achievements().ids, D.achievements().counts)
     + '<div class="section-title">Последние партии</div><div id="my-games"></div>';
   gamesList($('my-games'), hist.filter((h) => h.moves?.length).slice(0, 30), null);
   wireAccount();

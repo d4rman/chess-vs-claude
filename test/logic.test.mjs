@@ -356,3 +356,29 @@ test('Elo за партию: зевки ограничивают оценку', 
   assert.equal(R2.gameElo(85, {}), 1700);
   assert.equal(R2.gameElo(96, { miss: 2 }), R2.eloFromAccuracy(96));
 });
+
+test('рейтинг: калибровка, Эло, дивизионы, сила бота', async () => {
+  const Rk = await import('../src/ranked.js');
+  let s = Rk.newState();
+  for (let i = 0; i < 5; i++) {
+    assert.equal(s.rating, null);
+    s = Rk.applyResult(s, Rk.nextOpponent(s), 1);
+  }
+  assert.equal(s.rating, 2500); // 1000 + 500 + 400 + 300 + 200 + 100
+  let l = Rk.newState();
+  for (let i = 0; i < 5; i++) l = Rk.applyResult(l, Rk.nextOpponent(l), 0);
+  assert.equal(l.rating, 100); // не ниже минимума
+  assert.equal(Rk.eloUpdate(1000, 1000, 1), 1016);
+  assert.equal(Rk.eloUpdate(3000, 3000, 1), 3000);
+  assert.equal(Rk.divisionOf(100).label, 'Wood III');
+  assert.equal(Rk.divisionOf(1250).label, 'Gold I');
+  assert.equal(Rk.divisionOf(1250).nextLabel, 'Platinum III');
+  assert.equal(Rk.divisionOf(2950).label, 'Legend I');
+  assert.equal(Rk.divisionOf(2950).next, 3000);
+  assert.equal(Rk.divisionOf(3000).label, 'Champion');
+  assert.equal(Rk.botFor(100).random, 0.8);
+  assert.ok(Rk.botFor(550).random < 0.45 && Rk.botFor(550).random > 0.25);
+  assert.equal(Rk.botFor(2000).uciElo, 2000);
+  const o = Rk.nextOpponent({ rating: 1500 }, () => 1);
+  assert.equal(o, 1560);
+});

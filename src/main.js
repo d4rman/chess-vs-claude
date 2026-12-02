@@ -8,6 +8,7 @@ import { MODELS, DEFAULT_MODEL, CLAUDE_LEVELS, SF_LEVELS, BOTS, DEFAULT_BOT, ENG
 import { OPENINGS } from './openings.js';
 import * as Coach from './coach.js';
 import * as Clock from './clock.js';
+import * as Rk from './ranked.js';
 import * as L from './logic.js';
 import * as R from './review.js';
 import { callClaude, ApiError } from './claude.js';
@@ -21,7 +22,7 @@ import { initOpenings, showList as showOpenings } from './openings-ui.js';
 import * as A from './achievements.js';
 
 const $ = (id) => document.getElementById(id);
-const K = { key: 'chess.apiKey', settings: 'chess.settings', game: 'chess.game', history: 'chess.history', totals: 'chess.totals', puzzles: 'chess.puzzles', pzGame: 'chess.pzgame', ach: 'chess.ach' };
+const K = { key: 'chess.apiKey', settings: 'chess.settings', game: 'chess.game', history: 'chess.history', totals: 'chess.totals', puzzles: 'chess.puzzles', pzGame: 'chess.pzgame', ach: 'chess.ach', ranked: 'chess.ranked' };
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 
@@ -33,6 +34,7 @@ const settings = {
   ...load(K.settings, {}),
 };
 let totals = load(K.totals, { in: 0, out: 0, cost: 0 });
+let ranked = { ...Rk.newState(), ...load(K.ranked, {}) };
 let game = load(K.game, null);
 if (game?.mode === 'puzzle') { save(K.pzGame, game); game = null; localStorage.removeItem(K.game); } // до версии с вкладками
 let boardTab = 'game'; // что на доске: партия или задача, у каждой свой слот в localStorage
@@ -48,6 +50,7 @@ const saveSettings = () => save(K.settings, settings);
 const current = () => L.replay(game.moves, game.fen);
 const opponentLabel = (g) => g.mode === 'local' ? 'Партия вдвоём' : g.mode === 'claude'
   ? `Claude ${MODELS[g.model].label}`
+  : g.ranked ? `${g.ranked.name} (${g.ranked.elo})`
   : g.bot ? `${BOTS[g.bot].name} (${BOTS[g.bot].elo})`
   : `Stockfish ${g.level === 'elo' ? 'Elo ' + g.elo : SF_LEVELS[g.level].label}`;
 const openingOf = (id) => OPENINGS.find((o) => o.id === id);
@@ -114,8 +117,8 @@ function render() {
   $('sub-top').textContent = review ? review.sub
     : puzzle ? (g.result ? '' : `Найдите ход за ${g.player === 'w' ? 'белых' : 'чёрных'}`)
     : local ? localOp(g, side === 'w' ? 'b' : 'w')
-    : `Вы играете ${L.colorRu(g.player)}${g.training ? ` · тренировка: ${openingOf(g.training)?.name}` : ''}`;
-  $('ava-top').textContent = review ? (review.opp[0] || '?').toUpperCase() : local ? (side === 'w' ? 'Ч' : 'Б') : g.bot ? BOTS[g.bot].name[0] : { claude: 'C', stockfish: '♞', puzzle: '♔' }[g.mode];
+    : `Вы играете ${L.colorRu(g.player)}${g.ranked ? (g.ranked.placement ? ' · калибровка' : ' · рейтинговая') : ''}${g.training ? ` · тренировка: ${openingOf(g.training)?.name}` : ''}`;
+  $('ava-top').textContent = review ? (review.opp[0] || '?').toUpperCase() : local ? (side === 'w' ? 'Ч' : 'Б') : g.ranked ? g.ranked.name[0] : g.bot ? BOTS[g.bot].name[0] : { claude: 'C', stockfish: '♞', puzzle: '♔' }[g.mode];
   const meName = local ? (side === 'w' ? 'Белые' : 'Чёрные') : review?.me || cloud.me?.username || 'Вы';
   $('me-name').textContent = meName;
   $('ava-me').textContent = meName[0].toUpperCase();
@@ -143,9 +146,9 @@ function render() {
   $('btn-review-analyze').hidden = !review || !!review.analysis;
   $('puzzle-bar').hidden = !puzzle;
   $('btn-pz-solution').disabled = !!g.result;
-  $('btn-undo').disabled = !!review || puzzle || !!g.result || !!g.clock || undoneMoves(g).length === g.moves.length;
+  $('btn-undo').disabled = !!review || puzzle || !!g.result || !!g.clock || !!g.ranked || undoneMoves(g).length === g.moves.length;
   $('btn-resign').disabled = !!review || puzzle || !!g.result || g.moves.length === 0;
-  $('btn-hint').disabled = !myTurn;
+  $('btn-hint').disabled = !myTurn || !!g.ranked;
   $('nav-first').disabled = $('nav-prev').disabled = ply === 0;
   $('nav-next').disabled = $('nav-last').disabled = ply === g.moves.length;
   const [, turn, , , , no] = (g.fen || 'x w - - 0 1').split(' ');
@@ -460,7 +463,7 @@ async function engineMove(chess) {
   const book = game.botOpenings?.length
     && Coach.botBookMove(game.moves, game.botOpenings.map((id) => openingOf(id)?.moves.split(' ') || []));
   if (book) { await sleep(400); return { san: book }; }
-  const bot = game.bot ? BOTS[game.bot] : null;
+  const bot = game.botCfg || (game.bot ? BOTS[game.bot] : null);
   if (bot && Math.random() < bot.random) { await sleep(bot.movetime + 200); return { san: randomMove(chess) }; }
   const lv = bot || SF_LEVELS[game.level];
   const r = await engine.search(chess.fen(), {
@@ -635,12 +638,16 @@ async function commentate(gid) {
 
 // ---------- партия ----------
 function newGame() {
+  const isRanked = settings.mode === 'ranked';
+  const oppElo = isRanked ? Rk.nextOpponent(ranked) : null;
   const trainOp = settings.mode === 'stockfish' && settings.kind === 'train' ? openingOf(settings.train) : null;
-  const player = settings.mode === 'local' ? 'w' : trainOp ? trainOp.side : settings.color === 'r' ? (Math.random() < 0.5 ? 'w' : 'b') : settings.color;
+  const player = settings.mode === 'local' ? 'w' : isRanked ? (Math.random() < 0.5 ? 'w' : 'b') : trainOp ? trainOp.side : settings.color === 'r' ? (Math.random() < 0.5 ? 'w' : 'b') : settings.color;
   game = {
     id: Date.now(),
     date: new Date().toISOString(),
-    mode: settings.mode,
+    mode: isRanked ? 'stockfish' : settings.mode,
+    ranked: isRanked ? { elo: oppElo, name: Rk.randomName(), placement: ranked.rating == null } : null,
+    botCfg: isRanked ? Rk.botFor(oppElo) : null,
     model: settings.model,
     level: settings.mode === 'claude' ? settings.claudeLevel : null,
     elo: null,
@@ -648,7 +655,7 @@ function newGame() {
     training: settings.mode === 'stockfish' && settings.kind === 'train' ? settings.train : null,
     botOpenings: settings.mode === 'stockfish' ? settings.botOpenings.slice() : [],
     local: settings.mode === 'local' ? { w: settings.localW || null, b: settings.localB || null } : null,
-    clock: settings.mode === 'stockfish' || settings.mode === 'local' ? Clock.makeClock(settings.time) : null,
+    clock: ['stockfish', 'local', 'ranked'].includes(settings.mode) ? Clock.makeClock(settings.time) : null,
     player,
     moves: [],
     comment: null,
@@ -667,7 +674,7 @@ function newGame() {
 }
 
 function undo() {
-  if (!game || game.result || game.clock) return;
+  if (!game || game.result || game.clock || game.ranked) return;
   const nm = undoneMoves(game);
   if (nm.length === game.moves.length) return;
   game.moves = nm;
@@ -710,13 +717,18 @@ function finish() {
     const hist = load(K.history, []);
     const entry = {
       id: game.id, date: game.date, mode: game.mode, opponent: opponentLabel(game),
-      group: game.mode === 'local' ? 'Вдвоём' : game.mode === 'claude' ? MODELS[game.model].label
+      group: game.ranked ? 'Рейтинговая' : game.mode === 'local' ? 'Вдвоём' : game.mode === 'claude' ? MODELS[game.model].label
         : game.bot ? `${BOTS[game.bot].name} ${BOTS[game.bot].elo}` : (game.level === 'elo' ? 'По Elo' : SF_LEVELS[game.level].label),
       training: game.training || null,
       outcome: outcome(game), reason: game.result.reason, pgn: pgnOf(game), cost: game.tokens.cost,
       player: game.player, moves: game.moves.slice(), analysis: game.analysis || null,
     };
     hist.unshift(entry);
+    if (game.ranked) {
+      ranked = Rk.applyResult(ranked, game.ranked.elo, { win: 1, draw: 0.5, loss: 0 }[outcome(game)]);
+      save(K.ranked, ranked);
+      game.rankedResult = { ...ranked.log[0], placed: ranked.placed, rating: ranked.rating };
+    }
     game.newAch = A.countsForAchievements(entry) ? A.openingsIn(entry.moves, entry.player).filter((id) => !achStore[id]) : [];
     save(K.history, hist.slice(0, 300));
     syncAch(hist);
@@ -737,6 +749,9 @@ function showResult() {
   const names = (game.newAch || []).map((id) => A.ACHIEVEMENTS.find((a) => a.id === id)?.name).filter(Boolean);
   $('result-ach').hidden = !names.length;
   $('result-ach').textContent = (names.length > 1 ? 'Новые достижения: ' : 'Новое достижение: ') + names.join(', ');
+  const rr = game.rankedResult;
+  $('result-rank').hidden = !rr;
+  if (rr) $('result-rank').textContent = rankResultText(rr);
   $('dlg-result').showModal();
 }
 
@@ -885,9 +900,13 @@ function renderNewGame() {
   for (const b of $('new-mode').children) b.classList.toggle('on', b.dataset.v === settings.mode);
   for (const b of $('new-color').children) b.classList.toggle('on', b.dataset.v === settings.color);
   $('new-claude').hidden = settings.mode !== 'claude';
-  $('new-color').hidden = settings.mode === 'puzzle' || settings.mode === 'local';
+  $('new-color').hidden = ['puzzle', 'local', 'ranked'].includes(settings.mode);
+  $('new-ranked').hidden = settings.mode !== 'ranked';
+  $('new-ranked').textContent = ranked.rating == null
+    ? `Калибровка: сыграно ${ranked.placed} из ${Rk.PLACEMENT}. Первые ${Rk.PLACEMENT} партий определяют твой рейтинг, соперник подбирается по результатам. Цвет случайный, без подсказок и отмены ходов.`
+    : `Твой рейтинг ${ranked.rating}, ${Rk.divisionOf(ranked.rating).label}. Соперник примерно твоего уровня. Цвет случайный, без подсказок и отмены ходов. Если бросить партию, засчитается поражение.`;
   $('new-local').hidden = settings.mode !== 'local';
-  $('new-time-wrap').hidden = settings.mode !== 'stockfish' && settings.mode !== 'local';
+  $('new-time-wrap').hidden = !['stockfish', 'local', 'ranked'].includes(settings.mode);
   $('new-pz').hidden = settings.mode !== 'puzzle';
   $('new-pz').textContent = `Задачи из базы Lichess, без ИИ. Ваш рейтинг: ${pz.rating}, решено ${pz.solved} из ${pz.solved + pz.failed}.`;
   $('new-sf').hidden = settings.mode !== 'stockfish';
@@ -951,7 +970,15 @@ $('btn-new-start').onclick = () => {
 
 $('btn-new').onclick = () => {
   if (review) closeReview();
-  if (game && game.mode !== 'puzzle' && !game.result && game.moves.length && !confirm('Бросить текущую партию? Она не попадёт в статистику.')) return;
+  if (game?.ranked && !game.result && game.moves.length) {
+    if (!confirm('Бросить рейтинговую партию? Засчитается поражение.')) return;
+    token++;
+    busy = false;
+    game.result = { winner: game.player === 'w' ? 'b' : 'w', reason: 'Партия брошена' };
+    persist();
+    finish();
+    $('dlg-result').close();
+  } else if (game && game.mode !== 'puzzle' && !game.result && game.moves.length && !confirm('Бросить текущую партию? Она не попадёт в статистику.')) return;
   openNewGame();
 };
 $('btn-undo').onclick = undo;
@@ -1100,11 +1127,12 @@ function showScreen(name) {
 
 // t: game | puzzle | profile | friends | more | person; load = подгрузить слот партии/задачи на доску
 function showTab(t, load = true) {
-  const tabOf = { person: 'friends', openings: 'more', opening: 'more' };
+  const tabOf = { person: 'friends', openings: 'more', opening: 'more', ranked: 'profile' };
   for (const b of $('tabs').children) b.classList.toggle('on', b.dataset.tab === (tabOf[t] || t));
   const board = t === 'game' || t === 'puzzle';
   showScreen(board ? 'game' : t);
   if (t === 'profile') renderProfile();
+  if (t === 'ranked') renderRanked();
   if (t === 'friends') renderFriends();
   if (board && load && (t !== boardTab || review)) switchBoard(t);
 }
@@ -1143,6 +1171,69 @@ async function syncHistory() {
 
 initOpenings({ showTab, sound: () => settings.sound });
 $('btn-more-openings').onclick = showOpenings;
+$('btn-more-ranked').onclick = () => showTab('ranked');
+
+// ---------- рейтинг и дивизионы ----------
+function rankResultText(rr) {
+  if (rr.placement) {
+    return rr.rating == null
+      ? `Калибровка: ${rr.placed} из ${Rk.PLACEMENT}`
+      : `Калибровка завершена. Твой рейтинг: ${rr.rating}, ${Rk.divisionOf(rr.rating).label}`;
+  }
+  const d = rr.after - rr.before;
+  const was = Rk.divisionOf(rr.before).label;
+  const now = Rk.divisionOf(rr.after).label;
+  return `Рейтинг: ${rr.before} → ${rr.after} (${d >= 0 ? '+' : ''}${d})` + (was !== now ? `. ${d > 0 ? 'Новый дивизион' : 'Понижение'}: ${now}` : '');
+}
+
+function rankedCard() {
+  const r = ranked.rating;
+  const d = r != null ? Rk.divisionOf(r) : null;
+  return `<button class="card rank-card" id="btn-ranked-open">
+    <span class="div-badge" style="--c:${d ? d.color : '#666'}">${d ? d.name[0] : '?'}</span>
+    <span class="grow"><b>${d ? d.label : 'Без рейтинга'}</b><span class="muted small-text">${r != null ? `Рейтинг ${r} · путь дивизионов` : `Калибровка: ${ranked.placed} из ${Rk.PLACEMENT}`}</span></span>
+    <span class="muted">›</span></button>`;
+}
+
+function renderRanked() {
+  const r = ranked.rating;
+  const d = r != null ? Rk.divisionOf(r) : null;
+  let head;
+  if (!d) {
+    head = `<div class="card"><b>Калибровка</b><p class="muted small-text">Сыграно ${ranked.placed} из ${Rk.PLACEMENT}. После ${Rk.PLACEMENT} партий против ботов получишь рейтинг и дивизион.</p>
+      <div class="wl"><i style="width:${(ranked.placed / Rk.PLACEMENT) * 100}%;background:var(--accent)"></i></div></div>`;
+  } else {
+    const pct = d.next ? ((r - d.tierMin) / (d.next - d.tierMin)) * 100 : 100;
+    head = `<div class="card rank-head"><span class="div-badge big" style="--c:${d.color}">${d.name[0]}</span>
+      <div class="grow"><b>${d.label}</b><div class="rank-num">${r}</div>
+      <div class="wl"><i style="width:${pct}%;background:${d.color}"></i></div>
+      <span class="muted small-text">${d.next ? `До ${d.nextLabel}: ${d.next - r} Elo` : 'Вершина пути'} · лучший ${ranked.peak}</span></div></div>`;
+  }
+  const ladder = Rk.DIVISIONS.slice().reverse().map((x, i, a) => {
+    const top = i === 0 ? '' : `–${a[i - 1].min - 1}`;
+    const cur = d && d.id === x.id;
+    const done = d && x.min <= r && !cur;
+    return `<div class="ladder-row${cur ? ' cur' : ''}${done ? ' done' : ''}"><span class="div-badge" style="--c:${x.color}">${x.name[0]}</span>
+      <span class="grow"><b>${x.name}</b><span class="muted small-text">${x.min}${top}</span></span>${cur ? '<span class="tag-cur">ты здесь</span>' : done ? '<span class="res-win">✓</span>' : ''}</div>`;
+  }).join('');
+  const log = ranked.log.slice(0, 10).map((g) => {
+    const res = g.score === 1 ? 'Победа' : g.score === 0 ? 'Поражение' : 'Ничья';
+    const delta = g.placement ? 'калибровка' : `${g.after - g.before >= 0 ? '+' : ''}${g.after - g.before}`;
+    return `<div class="ladder-row"><span class="grow">${res} · соперник ${g.opp}</span><span class="${g.score === 1 ? 'res-win' : g.score === 0 ? 'res-loss' : 'muted'}">${delta}</span></div>`;
+  }).join('');
+  $('scr-ranked').innerHTML = `<button class="link" id="rk-back">‹ Профиль</button><h1>Рейтинг</h1>${head}
+    <button class="primary" id="rk-play" style="width:100%">${d ? 'Играть рейтинговую партию' : 'Играть калибровочную партию'}</button>
+    <div class="section-title">Путь дивизионов</div><div class="card ladder">${ladder}</div>
+    ${log ? `<div class="section-title">Последние партии</div><div class="card ladder">${log}</div>` : ''}`;
+  $('rk-back').onclick = () => showTab('profile');
+  $('rk-play').onclick = () => {
+    settings.mode = 'ranked';
+    saveSettings();
+    showTab('game');
+    if (!$('dlg-new').open) $('btn-new').click();
+  };
+}
+$('scr-profile').addEventListener('click', (e) => { if (e.target.closest('#btn-ranked-open')) showTab('ranked'); });
 
 // Открытые дебюты храним отдельно: история обрезается до 300 партий, а достижения не должны пропадать
 const achStore = load(K.ach, {}); // id -> дата первой партии
@@ -1154,6 +1245,7 @@ function syncAch(hist) {
 syncAch(load(K.history, []));
 
 initSocial({
+  rankedCard,
   achievements: () => ({ ids: new Set(Object.keys(achStore)), counts: A.unlocked(load(K.history, [])) }),
   history: () => load(K.history, []),
   pz: () => pz,
