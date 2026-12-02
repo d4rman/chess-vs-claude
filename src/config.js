@@ -64,3 +64,19 @@ export const ANALYSIS_MOVETIME = 400;
 // Пусто = приложение работает без аккаунтов.
 export const SUPABASE_URL = 'https://esmglhgzixfndzhhsmnv.supabase.co';
 export const SUPABASE_KEY = 'sb_publishable_nAcfqET2mSPFYB4ZoDwAeg_Kq5C47pp';
+
+// Боты против Stockfish. elo: примерный уровень для игрока (наш ориентир, не рейтинг FIDE).
+// random: доля случайных ходов, чтобы слабые боты ошибались по-человечески и каждая партия шла по-своему.
+// uciElo: сила через UCI_LimitStrength (Stockfish принимает от 1320), иначе Skill Level.
+export const BOTS = {
+  sema: { name: 'Сёма', elo: 400, about: 'Только научился ходить', skill: 0, movetime: 100, random: 0.45 },
+  zina: { name: 'Бабушка Зина', elo: 700, about: 'Играет во дворе по субботам', skill: 0, movetime: 150, random: 0.25 },
+  gena: { name: 'Гена-дворник', elo: 1000, about: 'Любит размены и атаки ферзём', skill: 2, movetime: 200, random: 0.12 },
+  artem: { name: 'Студент Артём', elo: 1300, about: 'Читал пару книжек по дебютам', skill: 5, movetime: 300, random: 0.05 },
+  palych: { name: 'Тренер Палыч', elo: 1600, about: 'Наказывает за зевки', uciElo: 1600, movetime: 500, random: 0 },
+  olga: { name: 'Кандидат Ольга', elo: 1900, about: 'Крепкая позиционная игра', uciElo: 1900, movetime: 700, random: 0 },
+  rustam: { name: 'Мастер Рустам', elo: 2200, about: 'Тактика и точный расчёт', uciElo: 2200, movetime: 1000, random: 0 },
+  vega: { name: 'Гроссмейстер Вега', elo: 2500, about: 'Почти не ошибается', uciElo: 2500, movetime: 1200, random: 0 },
+  zero: { name: 'Машина «Ноль»', elo: 3000, about: 'Полная сила движка', skill: 20, movetime: 2000, random: 0 },
+};
+export const DEFAULT_BOT = 'gena';

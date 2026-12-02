@@ -291,3 +291,27 @@ test('достижения: дебюты по позиции, сторона и�
   assert.deepEqual(u.get('sicilian'), { count: 2, date: '2026-12-01' });
   assert.equal(u.has('dutch'), false);
 });
+
+import * as C from '../src/coach.js';
+
+test('тренер дебюта: теория, отклонение, книжные ходы бота, объяснения', () => {
+  const line = 'e4 e5 Nf3 Nc6 Bc4'.split(' ');
+  assert.deepEqual(C.bookState(['e4', 'e5'], line, 'w'), { inBook: true, next: 'Nf3', deviation: null, done: false });
+  const dev = C.bookState(['e4', 'c5'], line, 'w');
+  assert.equal(dev.inBook, false);
+  assert.deepEqual(dev.deviation, { ply: 1, mine: false, played: 'c5', expected: 'e5' });
+  assert.equal(C.bookState(['e4', 'e5', 'Bc4'], line, 'w').deviation.mine, true);
+  assert.equal(C.bookState([...line, 'Bc5'], line, 'w').done, true);
+  const lines = ['e4 c5 Nf3'.split(' '), 'e4 e6 d4'.split(' '), 'd4 d5'.split(' ')];
+  assert.equal(C.botBookMove(['e4'], lines, () => 0), 'c5');
+  assert.equal(C.botBookMove(['e4'], lines, () => 0.99), 'e6');
+  assert.equal(C.botBookMove(['c4'], lines), null);
+  const c = new Chess();
+  assert.match(C.explainMove(c.move('Nf3'), 0), /Развитие/);
+  assert.match(C.explainMove(c.move('d5'), 1), /центр/);
+  assert.match(C.explainMove(new Chess('r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1').move('O-O'), 20), /Рокировка/);
+});
+
+test('достижения: тренировка дебюта не засчитывается', () => {
+  assert.equal(A.unlocked([{ mode: 'stockfish', training: 'italian', player: 'b', moves: ['e4', 'c5'], date: 'x' }]).size, 0);
+});

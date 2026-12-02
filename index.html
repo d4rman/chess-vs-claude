@@ -172,10 +172,15 @@
       <p id="new-nokey" class="warn" hidden>Нет API-ключа. Добавь его в настройках.</p>
     </div>
     <div id="new-sf">
-      <label class="field">Уровень <select id="new-sf-level"></select></label>
-      <label class="field" id="new-elo-wrap">Elo: <b id="new-elo-val"></b>
-        <input id="new-elo" type="range" min="1350" max="2800" step="50">
-      </label>
+      <div class="seg" id="new-kind">
+        <button data-v="play">Просто игра</button>
+        <button data-v="train">Тренировка дебюта</button>
+      </div>
+      <label class="field" id="new-train-wrap">Какой дебют учим <select id="new-train"></select></label>
+      <p id="new-train-hint" class="muted small-text"></p>
+      <div class="field">Соперник</div>
+      <div id="bot-list" class="bots"></div>
+      <button id="btn-bot-openings" class="small" style="width:100%;margin-top:10px"></button>
     </div>
     <div class="seg" id="new-color">
       <button data-v="w">Белые</button>
@@ -185,6 +190,16 @@
     <div class="row">
       <button id="btn-new-cancel">Отмена</button>
       <button id="btn-new-start" class="primary">Играть</button>
+    </div>
+  </dialog>
+
+  <dialog id="dlg-botop">
+    <h2>Дебюты бота</h2>
+    <p class="muted small-text">Бот играет отмеченные варианты, пока партия идёт по ним. Если ни один не подходит, бот играет сам. Удобно проверить, как ты освоил дебют.</p>
+    <div id="botop-list"></div>
+    <div class="row">
+      <button id="btn-botop-clear">Сбросить</button>
+      <button id="btn-botop-done" class="primary">Готово</button>
     </div>
   </dialog>
 

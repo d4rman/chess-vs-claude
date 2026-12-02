@@ -106,7 +106,8 @@ export function openingsIn(moves, player) {
     .map((a) => a.id);
 }
 
-export const countsForAchievements = (h) => (h.mode === 'claude' || h.mode === 'stockfish') && h.moves?.length && h.player;
+// тренировка дебюта с подсказками не засчитывается
+export const countsForAchievements = (h) => (h.mode === 'claude' || h.mode === 'stockfish') && !h.training && h.moves?.length && h.player;
 
 // История -> Map id -> {count, date} (date = первая партия с этим дебютом)
 export function unlocked(history) {

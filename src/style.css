@@ -240,3 +240,12 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
 .ach.on { opacity: 1; border-color: var(--accent); background: #2f3a26; }
 .ach.on b { color: #b9e08f; }
 .ach-new { background: #2f3a26; border: 1px solid var(--accent); border-radius: 10px; padding: 10px 12px; color: #b9e08f; font-weight: 600; }
+
+/* ---------- боты и тренер ---------- */
+.bots { display: flex; flex-direction: column; gap: 6px; max-height: 300px; overflow: auto; }
+.bot { display: flex; align-items: center; gap: 10px; text-align: left; padding: 8px 10px; min-height: 52px; font-weight: 400; border: 2px solid transparent; }
+.bot .grow { display: flex; flex-direction: column; min-width: 0; }
+.bot .tag { font-size: 12px; color: var(--muted); }
+.bot.on { border-color: var(--accent); background: #2f3a26; box-shadow: none; }
+#comment.tip { font-style: normal; border-left: 3px solid var(--accent); background: #2a3324; }
+#botop-list .check { margin: 8px 0; }
