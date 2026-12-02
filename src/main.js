@@ -15,9 +15,10 @@ import { parseImportedPgn, fetchChesscomGames } from './importgame.js';
 import * as cloud from './cloud.js';
 import { initSocial, renderProfile, renderFriends } from './social.js';
 import { initOpenings, showList as showOpenings } from './openings-ui.js';
+import * as A from './achievements.js';
 
 const $ = (id) => document.getElementById(id);
-const K = { key: 'chess.apiKey', settings: 'chess.settings', game: 'chess.game', history: 'chess.history', totals: 'chess.totals', puzzles: 'chess.puzzles', pzGame: 'chess.pzgame' };
+const K = { key: 'chess.apiKey', settings: 'chess.settings', game: 'chess.game', history: 'chess.history', totals: 'chess.totals', puzzles: 'chess.puzzles', pzGame: 'chess.pzgame', ach: 'chess.ach' };
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 
@@ -591,13 +592,16 @@ const pgnOf = (g) => {
 function finish() {
   if (!game.recorded) {
     const hist = load(K.history, []);
-    hist.unshift({
+    const entry = {
       id: game.id, date: game.date, mode: game.mode, opponent: opponentLabel(game),
       group: game.mode === 'claude' ? MODELS[game.model].label : (game.level === 'elo' ? 'По Elo' : SF_LEVELS[game.level].label),
       outcome: outcome(game), reason: game.result.reason, pgn: pgnOf(game), cost: game.tokens.cost,
       player: game.player, moves: game.moves.slice(), analysis: game.analysis || null,
-    });
+    };
+    hist.unshift(entry);
+    game.newAch = A.countsForAchievements(entry) ? A.openingsIn(entry.moves, entry.player).filter((id) => !achStore[id]) : [];
     save(K.history, hist.slice(0, 300));
+    syncAch(hist);
     syncHistory();
     game.recorded = true;
     persist();
@@ -612,6 +616,9 @@ function showResult() {
   $('btn-analyze').textContent = game.analysis ? 'Открыть разбор' : 'Разбор партии';
   $('btn-analyze').hidden = game.moves.length === 0;
   $('btn-analyze').disabled = false;
+  const names = (game.newAch || []).map((id) => A.ACHIEVEMENTS.find((a) => a.id === id)?.name).filter(Boolean);
+  $('result-ach').hidden = !names.length;
+  $('result-ach').textContent = (names.length > 1 ? 'Новые достижения: ' : 'Новое достижение: ') + names.join(', ');
   $('dlg-result').showModal();
 }
 
@@ -987,7 +994,17 @@ async function syncHistory() {
 initOpenings({ showTab, sound: () => settings.sound });
 $('btn-more-openings').onclick = showOpenings;
 
+// Открытые дебюты храним отдельно: история обрезается до 300 партий, а достижения не должны пропадать
+const achStore = load(K.ach, {}); // id -> дата первой партии
+function syncAch(hist) {
+  let changed = false;
+  for (const [id, u] of A.unlocked(hist)) if (!achStore[id]) { achStore[id] = u.date; changed = true; }
+  if (changed) save(K.ach, achStore);
+}
+syncAch(load(K.history, []));
+
 initSocial({
+  achievements: () => ({ ids: new Set(Object.keys(achStore)), counts: A.unlocked(load(K.history, [])) }),
   history: () => load(K.history, []),
   pz: () => pz,
   openReview,

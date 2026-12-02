@@ -266,3 +266,28 @@ test('дебюты: все варианты легальны, SAN канонич
   }
   assert.ok(OPENINGS.length >= 20);
 });
+
+import * as A from '../src/achievements.js';
+
+test('достижения: дебюты по позиции, сторона игрока, только партии с ботом', () => {
+  for (const a of A.ACHIEVEMENTS) {
+    for (const l of a.lines) { const c = new Chess(); for (const m of l.split(' ')) assert.doesNotThrow(() => c.move(m), `${a.id}: ${m}`); }
+  }
+  assert.equal(new Set(A.ACHIEVEMENTS.map((a) => a.id)).size, A.ACHIEVEMENTS.length);
+  assert.ok(A.ACHIEVEMENTS.length >= 60);
+  const evans = 'e4 e5 Nf3 Nc6 Bc4 Bc5 b4 Bxb4'.split(' ');
+  assert.deepEqual(A.openingsIn(evans, 'w').sort(), ['evans', 'giuoco', 'italian']);
+  assert.deepEqual(A.openingsIn(evans, 'b'), ['giuoco']); // итальянскую выбирали белые
+  // перестановка: лондонская через 1.d4 Nf6 2.Nf3 d5 3.Bf4 и 1.d4 d5 2.Nf3 Nf6 3.Bf4 одна позиция
+  assert.ok(A.openingsIn('d4 Nf6 Nf3 d5 Bf4 e6'.split(' '), 'w').includes('london'));
+  assert.ok(A.openingsIn('Nf3 Nf6 d4 d5 Bf4'.split(' '), 'w').includes('london'));
+  assert.ok(A.openingsIn('e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6'.split(' '), 'b').includes('najdorf'));
+  const hist = [
+    { mode: 'stockfish', player: 'b', moves: ['e4', 'c5'], date: '2026-12-02' },
+    { mode: 'claude', player: 'b', moves: ['e4', 'c5', 'Nf3'], date: '2026-12-01' },
+    { mode: 'import', player: 'b', moves: ['d4', 'f5'], date: '2026-12-01' }, // импорт не считается
+  ];
+  const u = A.unlocked(hist);
+  assert.deepEqual(u.get('sicilian'), { count: 2, date: '2026-12-01' });
+  assert.equal(u.has('dutch'), false);
+});

@@ -1,13 +1,14 @@
 // Экраны «Профиль», «Друзья» и чужой профиль. Данные: локальная история (свой профиль) или Supabase.
 import * as cloud from './cloud.js';
 import * as S from './stats.js';
+import { ACHIEVEMENTS, unlocked } from './achievements.js';
 
 const $ = (id) => document.getElementById(id);
 // Всё, что пришло с сервера или из PGN, экранируем: чужие строки не должны стать HTML
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const RES = { win: 'Победа', loss: 'Поражение', draw: 'Ничья' };
 
-let D; // {history(), pz(), openReview(h, meName), showTab(t), afterAuth()}
+let D; // {achievements(), history(), pz(), openReview(h, meName), showTab(t)}
 let back = 'friends';
 
 export function initSocial(deps) {
@@ -52,6 +53,26 @@ function gamesList(el, games, meName) {
   }
 }
 
+// ids: Set открытых дебютов; counts: Map id -> {count}
+function achHtml(ids, counts, note = '') {
+  const total = ACHIEVEMENTS.length;
+  const groups = { w: 'Выбор белых', b: 'Выбор чёрных', any: 'Любой стороной' };
+  let html = `<div class="section-title">Дебюты: ${ids.size} из ${total}</div>
+    <div class="wl"><i style="width:${(ids.size / total) * 100}%;background:var(--accent)"></i></div>
+    <p class="muted small-text">Засчитывается дебют, сыгранный твоей стороной в партии против Claude или Stockfish. ${note}</p>`;
+  for (const side of ['w', 'b', 'any']) {
+    html += `<div class="ach-group">${groups[side]}</div><div class="ach-grid">`;
+    for (const a of ACHIEVEMENTS.filter((x) => x.side === side).sort((x, y) => ids.has(y.id) - ids.has(x.id))) { // открытые первыми
+      const on = ids.has(a.id);
+      const n = counts.get(a.id)?.count || 0;
+      const line = a.lines[0].split(' ').map((m, i) => (i % 2 ? m : `${i / 2 + 1}.${m}`)).join(' ');
+      html += `<div class="ach${on ? ' on' : ''}"><b>${on ? '✓ ' : ''}${esc(a.name)}</b><span>${on ? (n > 1 ? `сыграно ${n} раз` : 'открыто') : esc(line)}</span></div>`;
+    }
+    html += '</div>';
+  }
+  return html;
+}
+
 // ---------- свой профиль ----------
 export function renderProfile() {
   const el = $('scr-profile');
@@ -61,7 +82,8 @@ export function renderProfile() {
     name: cloud.me?.username || 'Вы',
     sub: cloud.me ? 'Профиль виден другим игрокам' : 'Без аккаунта: статистика только на этом устройстве',
     rows: S.rowsFromHistory(hist), puzzleRating: pz.rating, puzzlesSolved: pz.solved,
-  }) + accountHtml() + '<div class="section-title">Последние партии</div><div id="my-games"></div>';
+  }) + accountHtml() + achHtml(D.achievements().ids, D.achievements().counts)
+    + '<div class="section-title">Последние партии</div><div id="my-games"></div>';
   gamesList($('my-games'), hist.filter((h) => h.moves?.length).slice(0, 30), null);
   wireAccount();
 }
@@ -212,6 +234,10 @@ export async function openPerson(p) {
     await friendAction(act, p.id);
     openPerson(p);
   };
-  if (status === 'friend') gamesList($('pp-games'), games, p.username);
+  if (status === 'friend') {
+    gamesList($('pp-games'), games, p.username);
+    const u = unlocked(games);
+    el.insertAdjacentHTML('beforeend', achHtml(new Set(u.keys()), u, 'Считаются последние 50 партий.'));
+  }
   else $('pp-games').innerHTML = '<p class="muted">Партии видны только друзьям.</p>';
 }
