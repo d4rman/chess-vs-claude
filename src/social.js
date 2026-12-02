@@ -1,6 +1,9 @@
 // Экраны «Профиль», «Друзья» и чужой профиль. Данные: локальная история (свой профиль) или Supabase.
 import * as cloud from './cloud.js';
 import * as S from './stats.js';
+import { divisionOf } from './ranked.js';
+
+const rankText = (r) => (r == null ? 'нет' : `${r} · ${divisionOf(r).label}`);
 import { ACHIEVEMENTS, unlocked } from './achievements.js';
 
 const $ = (id) => document.getElementById(id);
@@ -17,7 +20,7 @@ export function initSocial(deps) {
   $('fr-search').oninput = () => { clearTimeout(t); t = setTimeout(searchPeople, 300); };
 }
 
-function profileHtml({ name, sub, rows, puzzleRating, puzzlesSolved }) {
+function profileHtml({ name, sub, rows, puzzleRating, puzzlesSolved, ranked }) {
   const s = S.summarize(rows);
   const b = s.bots;
   const pct = (x) => (b.total ? (x / b.total) * 100 : 0);
@@ -33,6 +36,7 @@ function profileHtml({ name, sub, rows, puzzleRating, puzzlesSolved }) {
     </div>
     <div class="wl"><i style="width:${pct(b.win)}%;background:var(--accent)"></i><i style="width:${pct(b.draw)}%;background:#8b8987"></i><i style="width:${pct(b.loss)}%;background:#e5604f"></i></div>
     <div class="tiles" style="grid-template-columns:1fr 1fr">
+      <div class="tile" style="grid-column:1/-1"><b>${ranked == null ? '—' : esc(rankText(ranked))}</b><span>рейтинг против ботов</span></div>
       <div class="tile"><b>${puzzleRating ?? 1500}</b><span>рейтинг в задачах</span></div>
       <div class="tile"><b>${puzzlesSolved ?? 0}</b><span>задач решено</span></div>
     </div>
@@ -81,7 +85,7 @@ export function renderProfile() {
   el.innerHTML = profileHtml({
     name: cloud.me?.username || 'Вы',
     sub: cloud.me ? 'Профиль виден другим игрокам' : 'Без аккаунта: статистика только на этом устройстве',
-    rows: S.rowsFromHistory(hist), puzzleRating: pz.rating, puzzlesSolved: pz.solved,
+    rows: S.rowsFromHistory(hist), puzzleRating: pz.rating, puzzlesSolved: pz.solved, ranked: D.rankedRating(),
   }) + D.rankedCard() + accountHtml() + achHtml(D.achievements().ids, D.achievements().counts)
     + '<div class="section-title">Последние партии</div><div id="my-games"></div>';
   gamesList($('my-games'), hist.filter((h) => h.moves?.length).slice(0, 30), null);
@@ -126,7 +130,7 @@ function wireAccount() {
 
 // ---------- друзья ----------
 const personRow = (p, actions = '') => `<div class="ava">${esc(p.username[0].toUpperCase())}</div>
-  <div class="grow"><b>${esc(p.username)}</b><div class="tag">Задачи: ${p.puzzle_rating ?? 1500}</div></div>${actions}`;
+  <div class="grow"><b>${esc(p.username)}</b><div class="tag">Рейтинг: ${esc(rankText(p.ranked_rating))} · задачи ${p.puzzle_rating ?? 1500}</div></div>${actions}`;
 
 export async function renderFriends() {
   const need = $('friends-need');
@@ -225,7 +229,7 @@ export async function openPerson(p) {
     friend: '<button data-act="remove">Удалить из друзей</button>',
   }[status];
   el.innerHTML = '<button class="link" id="pp-back">‹ Назад</button>'
-    + profileHtml({ name: p.username, sub: status === 'friend' ? 'Ваш друг' : 'Игрок', rows, puzzleRating: p.puzzle_rating, puzzlesSolved: p.puzzles_solved })
+    + profileHtml({ name: p.username, sub: status === 'friend' ? 'Ваш друг' : 'Игрок', rows, puzzleRating: p.puzzle_rating, puzzlesSolved: p.puzzles_solved, ranked: p.ranked_rating })
     + `<div class="row" id="pp-act">${btn}</div><div class="section-title">Партии</div><div id="pp-games"></div>`;
   $('pp-back').onclick = () => D.showTab(back);
   $('pp-act').onclick = async (e) => {

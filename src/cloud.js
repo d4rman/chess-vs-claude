@@ -105,7 +105,7 @@ export async function statsOf(uid) { return ok(await sb.rpc('profile_stats', { u
 export async function search(q) {
   q = q.trim();
   if (!q) return [];
-  return ok(await sb.from('profiles').select('id, username, puzzle_rating, puzzles_solved')
+  return ok(await sb.from('profiles').select('*')
     .ilike('username', q.replace(/[%_\\]/g, (c) => '\\' + c) + '%').order('username').limit(20));
 }
 export async function profileByName(name) {
@@ -118,7 +118,7 @@ export async function friends() {
   const links = ok(await sb.from('friendships').select('*'));
   if (!links.length) return [];
   const other = (f) => (f.requester === me.id ? f.addressee : f.requester);
-  const people = ok(await sb.from('profiles').select('id, username, puzzle_rating, puzzles_solved').in('id', links.map(other)));
+  const people = ok(await sb.from('profiles').select('*').in('id', links.map(other)));
   return links.map((f) => ({
     ...people.find((p) => p.id === other(f)),
     status: f.status === 'accepted' ? 'friend' : f.requester === me.id ? 'outgoing' : 'incoming',

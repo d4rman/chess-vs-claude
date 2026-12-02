@@ -1283,6 +1283,7 @@ syncAch(load(K.history, []));
 
 initSocial({
   rankedCard,
+  rankedRating: () => ranked.rating,
   achievements: () => ({ ids: new Set(Object.keys(achStore)), counts: A.unlocked(load(K.history, [])) }),
   history: () => load(K.history, []),
   pz: () => pz,
