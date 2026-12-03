@@ -119,6 +119,29 @@
 
     <section id="scr-ranked" class="screen page" hidden></section>
     <section id="scr-home" class="screen page" hidden></section>
+    <section id="scr-modmenu" class="screen page" hidden></section>
+
+    <section id="scr-mod" class="screen" hidden>
+      <div class="player">
+        <div class="ava" id="mod-ava-top">?</div>
+        <div class="pname"><b id="mod-top-name"></b><span id="mod-top-bank" class="bank"></span></div>
+      </div>
+      <div class="board-row"><div id="mod-board"></div></div>
+      <div class="player">
+        <div class="ava me" id="mod-ava-me">Я</div>
+        <div class="pname"><b id="mod-me-name"></b><span id="mod-me-bank" class="bank"></span></div>
+      </div>
+      <div id="mod-status"></div>
+      <div id="mod-skills" class="skills"></div>
+      <div id="mod-revive" class="row" hidden>
+        <button data-kind="b">Слон</button><button data-kind="n">Конь</button><button data-kind="p">2 пешки</button>
+      </div>
+      <div class="row"><button id="mod-cancel" hidden>Отмена</button></div>
+      <div class="row mod-tools">
+        <button id="mod-back">‹ Меню</button><button id="mod-rules-btn">Правила</button><button id="mod-resign">Сдаться</button>
+      </div>
+      <div id="mod-rules" class="card small-text" hidden></div>
+    </section>
 
     <section id="scr-more" class="screen page" hidden>
       <h1>Ещё</h1>

@@ -6,7 +6,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test test/logic.test.mjs"
+    "test": "node --test test/logic.test.mjs test/mods.test.mjs"
   },
   "license": "GPL-3.0",
   "dependencies": {

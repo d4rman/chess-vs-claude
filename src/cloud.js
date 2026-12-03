@@ -146,3 +146,31 @@ export async function removeFriend(uid) {
   need();
   ok(await sb.from('friendships').delete().or(`and(requester.eq.${me.id},addressee.eq.${uid}),and(requester.eq.${uid},addressee.eq.${me.id})`));
 }
+
+// ---------- модовый режим по сети: таблица из supabase/mods.sql ----------
+// shortcut: состояние партии считает клиент, сервер проверяет только участников; для игры с друзьями хватает
+export async function modInvite(friendId, myColor, state) {
+  need();
+  const [white, black] = myColor === 'w' ? [me.id, friendId] : [friendId, me.id];
+  return ok(await sb.from('mod_games').insert({ white, black, created_by: me.id, state }).select().single());
+}
+export async function modGames() {
+  need();
+  return ok(await sb.from('mod_games').select('*').in('status', ['invite', 'active']).order('updated_at', { ascending: false }).limit(20));
+}
+export async function modGame(id) {
+  return ok(await sb.from('mod_games').select('*').eq('id', id).single());
+}
+export async function modRespond(id, accept) {
+  need();
+  ok(await sb.from('mod_games').update({ status: accept ? 'active' : 'declined', updated_at: new Date().toISOString() }).eq('id', id).eq('status', 'invite'));
+}
+// Ход проходит, только если версия не изменилась: иначе соперник успел раньше
+export async function modSave(id, version, state) {
+  need();
+  const rows = ok(await sb.from('mod_games')
+    .update({ state, version: version + 1, status: state.result ? 'done' : 'active', updated_at: new Date().toISOString() })
+    .eq('id', id).eq('version', version).select());
+  if (!rows.length) throw new Error('Позиция изменилась, обновляю.');
+  return rows[0];
+}

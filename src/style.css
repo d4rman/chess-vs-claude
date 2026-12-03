@@ -277,6 +277,26 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
 .streak-chip { display: inline-flex; align-items: center; gap: 4px; padding: 6px 12px; border-radius: 16px; background: var(--panel); color: var(--muted); font-weight: 700; }
 .streak-chip.on { color: #ffb23f; }
 .home-continue { display: flex; flex-direction: column; align-items: flex-start; width: 100%; text-align: left; box-shadow: inset 3px 0 0 var(--accent); }
+/* модовый режим */
+#mod-board { flex: 1; aspect-ratio: 1; }
+#mod-status { padding: 10px 12px 4px; font-weight: 700; min-height: 1.4em; }
+.bank { display: flex; flex-wrap: wrap; gap: 2px; align-items: center; font-size: 12px; }
+.bank-item { display: inline-flex; align-items: center; font-weight: 700; }
+.bank .cg-wrap { display: inline-block; width: 20px; height: 20px; }
+.bank piece { position: static; display: block; width: 100%; height: 100%; background-size: cover; will-change: auto; }
+.skills { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 8px 12px 0; }
+.skills button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; text-align: left; }
+.skills button span { font-size: 12px; font-weight: 400; opacity: .8; }
+.skills button.on { background: #7c4dff; }
+#scr-mod > .row { padding: 0 12px; }
+.mod-tools button { font-size: 14px; }
+#mod-board.dim cg-board { box-shadow: inset 0 0 0 999px rgba(0, 0, 0, .5); }
+#mod-board.dim piece { opacity: .6; }
+cg-board square.pick { background: rgba(255, 213, 74, .35); box-shadow: inset 0 0 0 3px #ffd54a; }
+cg-board square.picked { background: rgba(124, 77, 255, .55); box-shadow: inset 0 0 0 3px #b39dff; }
+cg-board square.portal-a { box-shadow: inset 0 0 0 3px #7c4dff; }
+cg-board square.portal-b { background: radial-gradient(rgba(124, 77, 255, .55), transparent 70%); }
+cg-board square.linked { box-shadow: inset 0 0 0 3px #e5604f; }
 .home-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
 .home-grid button { display: flex; flex-direction: column; align-items: flex-start; text-align: left; gap: 3px; padding: 14px; min-height: 76px; }
 .home-grid button > span:not(.div-badge):not(.grow), .home-grid .grow > span { font-size: 12px; font-weight: 400; opacity: .8; }

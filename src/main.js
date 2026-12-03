@@ -24,6 +24,7 @@ import * as cloud from './cloud.js';
 import { initSocial, renderProfile, renderFriends } from './social.js';
 import { initOpenings, showList as showOpenings, setProgress } from './openings-ui.js';
 import * as A from './achievements.js';
+import { initMods, showModMenu } from './mod-ui.js';
 
 const $ = (id) => document.getElementById(id);
 const K = { key: 'chess.apiKey', settings: 'chess.settings', game: 'chess.game', history: 'chess.history', totals: 'chess.totals', puzzles: 'chess.puzzles', pzGame: 'chess.pzgame', ach: 'chess.ach', ranked: 'chess.ranked', streak: 'chess.streak', openings: 'chess.openings' };
@@ -1239,7 +1240,7 @@ function showScreen(name) {
 
 // t: game | puzzle | profile | friends | more | person; load = подгрузить слот партии/задачи на доску
 function showTab(t, load = true) {
-  const tabOf = { person: 'friends', openings: 'more', opening: 'more', ranked: 'profile', home: 'game' };
+  const tabOf = { person: 'friends', openings: 'more', opening: 'more', ranked: 'profile', home: 'game', mod: 'game', modmenu: 'game' };
   for (const b of $('tabs').children) b.classList.toggle('on', b.dataset.tab === (tabOf[t] || t));
   const board = t === 'game' || t === 'puzzle';
   showScreen(board ? 'game' : t);
@@ -1284,6 +1285,7 @@ async function syncHistory() {
 }
 
 initOpenings({ showTab, sound: () => settings.sound, changed: () => pushSync() });
+initMods({ showTab, engine, sound: () => settings.sound, feedback: moveFeedback, askPromotion, played: markActive });
 $('btn-more-openings').onclick = showOpenings;
 $('btn-more-ranked').onclick = () => showTab('ranked');
 
@@ -1309,6 +1311,7 @@ function renderHome() {
       <button data-go="claude"><b>Против Claude</b><span>нужен ключ API</span></button>
       <button data-go="puzzle"><b>Задачи</b><span>рейтинг ${pz.rating}</span></button>
       <button data-go="openings"><b>Дебюты</b><span>дебюты и гамбиты, тренировка</span></button>
+      <button data-go="mod" class="home-wide"><span class="grow"><b>Мод: шахматы со скиллами</b><span>портал, связь, обмен, возрождение · с ботом, вдвоём, с другом</span></span></button>
     </div>`;
 }
 $('scr-home').onclick = (e) => {
@@ -1317,6 +1320,7 @@ $('scr-home').onclick = (e) => {
   if (v === 'continue') return showTab('game');
   if (v === 'puzzle') return showTab('puzzle');
   if (v === 'openings') return showOpenings();
+  if (v === 'mod') return showModMenu();
   settings.mode = v;
   saveSettings();
   showTab('game');
