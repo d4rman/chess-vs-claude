@@ -88,6 +88,50 @@ export function gameElo(acc, counts = {}) {
   return Math.min(base, cap);
 }
 
+const NAME = { p: 'Пешка', n: 'Конь', b: 'Слон', r: 'Ладья', q: 'Ферзь' };
+const BY = { p: 'пешкой', n: 'конём', b: 'слоном', r: 'ладьёй', q: 'ферзём', k: 'королём' };
+const pct = (cp) => Math.round(winPct(cp)) + '%';
+
+// Почему ход плохой: мат, фигура под боем, падение оценки. moves: SAN с начальной позиции, i: индекс хода,
+// evals: оценка за белых для позиций 0..n. Возвращает строки пояснения.
+export function explainMove(moves, i, evals) {
+  const side = i % 2 === 0 ? 'w' : 'b';
+  const sign = side === 'w' ? 1 : -1;
+  const before = sign * evals[i];
+  const after = sign * evals[i + 1];
+  const out = [];
+  if (after <= -9000) out.push(`Ход пропускает мат в ${10000 - Math.abs(after)}.`);
+  else if (before >= 9000 && after < 9000) out.push(`Был мат в ${10000 - before}, а после хода его нет.`);
+
+  const c = new Chess();
+  for (let k = 0; k <= i; k++) c.move(moves[k]);
+  const op = side === 'w' ? 'b' : 'w';
+  // своя фигура, которую соперник берёт с выгодой: без защиты или атакована более дешёвой
+  let worst = null;
+  for (const p of c.board().flat()) {
+    if (!p || p.color !== side || p.type === 'k') continue;
+    const att = c.attackers(p.square, op);
+    if (!att.length) continue;
+    const cheapest = att.map((s) => c.get(s).type).sort((a, b) => VAL[a] - VAL[b])[0];
+    const defended = c.isAttacked(p.square, side);
+    const loss = defended ? VAL[p.type] - VAL[cheapest] : VAL[p.type];
+    if (loss > 0 && (!worst || loss > worst.loss)) worst = { ...p, loss, by: cheapest, defended };
+  }
+  if (worst && after < before - 50 && out.length === 0) {
+    const he = ['n', 'b', 'q'].includes(worst.type); // мужской род
+    const it = he ? 'его' : 'её';
+    out.push(worst.defended
+      ? `${NAME[worst.type]} на ${worst.square} ${he ? 'защищён' : 'защищена'}, но ${it} бьют ${BY[worst.by]}, размен невыгоден.`
+      : `${NAME[worst.type]} на ${worst.square} без защиты, ${it} бьют ${BY[worst.by]}.`);
+  }
+  if (Math.abs(before) < 9000 && Math.abs(after) < 9000) {
+    out.push(`Оценка ${evalText(sign * before)} → ${evalText(sign * after)}, шанс на победу ${pct(before)} → ${pct(after)}.`);
+  }
+  return out;
+}
+
+const evalText = (w) => (w > 0 ? '+' : '') + (w / 100).toFixed(1);
+
 // Жертва: отдали фигуру (не пешку) под бой так, что чистый минус не меньше 2 пешек
 export function isSacrifice(after, move) {
   const v = VAL[move.promotion || move.piece];

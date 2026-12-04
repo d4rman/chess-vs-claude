@@ -455,3 +455,14 @@ test('главный дебют партии для статистики', async
   assert.equal(A2.mainOpening(['e4', 'e6', 'd4', 'd5', 'e5']), 'french-advance');
   assert.equal(A2.mainOpening(['a3']), null);
 });
+
+test('разбор: пояснение зевка', () => {
+  // 1.e4 e5 2.Qh5 Nc6 3.Bc4 Nf6?? 4.Qxf7#: после Nf6 мат в 1
+  const moves = ['e4', 'e5', 'Qh5', 'Nc6', 'Bc4', 'Nf6', 'Qxf7#'];
+  const evals = [30, 30, 0, 20, 40, 40, 9999, 10000];
+  assert.match(R.explainMove(moves, 5, evals)[0], /мат в 1/);
+  // 1.e4 d5 2.Qg4?? ферзь под боем слона c8
+  const why = R.explainMove(['e4', 'd5', 'Qg4'], 2, [30, 40, 40, -800]);
+  assert.match(why[0], /Ферзь на g4 без защиты, его бьют слоном/);
+  assert.match(why[1], /\+0\.4 → -8\.0/);
+});

@@ -273,7 +273,9 @@ function renderReview(g, ply) {
     const san = g.moves[ply - 1];
     const who = (ply - 1) % 2 === (g.player === 'w' ? 0 : 1) ? (review?.me || 'Вы') : 'Соперник';
     const best = a.best[ply - 1];
-    const tail = GOOD.includes(c) ? '' : best ? `<div class="mc-best">Лучше было <b>${best}</b></div>` : '';
+    const why = GOOD.includes(c) ? [] : R.explainMove(g.moves, ply - 1, a.evals);
+    const tail = (GOOD.includes(c) || !best ? '' : `<div class="mc-best">Лучше было <b>${best}</b></div>`)
+      + why.map((t) => `<div class="mc-why">${t}</div>`).join('');
     card.innerHTML = `<div class="mc-line">${R.badgeSvg(c, 26)}<span><b>${who}: ${san}</b> <span style="color:${m.color}">${m.label.toLowerCase()}</span></span><span class="mc-eval">${L.evalText(a.evals[ply])}</span></div>${tail}`;
   }
 
@@ -878,7 +880,7 @@ function openReview(h, meName = null) {
   const other = player === 'w' ? 'b' : 'w';
   const winner = h.outcome === 'draw' ? null : h.outcome === 'win' ? player : other;
   const date = new Date(h.date).toLocaleDateString('ru-RU');
-  review = { id: h.id, moves, player, analysis: h.analysis || null, result: { winner, reason: h.reason }, title: `${date}, ${h.opponent}`, opp: h.opponent, sub: [date, h.opening].filter(Boolean).join(' · '), me: meName };
+  review = { id: h.id, pgn: h.pgn, date: h.date, moves, player, analysis: h.analysis || null, result: { winner, reason: h.reason }, title: `${date}, ${h.opponent}`, opp: h.opponent, sub: [date, h.opening].filter(Boolean).join(' · '), me: meName };
   showTab(boardTab, false);
   viewPly = null;
   $('dlg-history').close();
@@ -1100,6 +1102,13 @@ $('btn-analyze').onclick = () => analyze(game, $('btn-analyze'), $('analysis-sta
 $('btn-review-analyze').onclick = () => analyze(review, $('btn-review-analyze'), $('status'));
 $('btn-review-close').onclick = closeReview;
 $('btn-copy-pgn').onclick = (e) => copyText(pgnOf(game), e.target);
+$('btn-review-pgn').onclick = (e) => {
+  if (!review) return copyText(pgnOf(game), e.target);
+  const me = review.me || 'Я';
+  const opp = review.opp || 'Соперник';
+  // у записей из облака PGN не хранится, собираем из ходов
+  copyText(review.pgn || L.buildPgn(review, review.player === 'w' ? me : opp, review.player === 'w' ? opp : me), e.target);
+};
 $('btn-result-new').onclick = () => { $('dlg-result').close(); openNewGame(); };
 $('btn-result-close').onclick = () => $('dlg-result').close();
 $('status').onclick = () => { if (!review && viewPly == null && game?.result && game.mode !== 'puzzle') showResult(); };
