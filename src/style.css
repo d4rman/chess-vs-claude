@@ -191,6 +191,7 @@ th, td { text-align: left; padding: 7px 4px; border-bottom: 1px solid var(--line
 td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
 .game-item { padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
 .game-item .row { margin-top: 6px; }
+.acc-line { margin-top: 2px; color: #9fd27a; font-weight: 600; }
 .res-win { color: var(--accent); }
 .res-loss { color: #e5604f; }
 .res-draw { color: var(--muted); }

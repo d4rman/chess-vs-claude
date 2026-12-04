@@ -466,3 +466,10 @@ test('разбор: пояснение зевка', () => {
   assert.match(why[0], /Ферзь на g4 без защиты, его бьют слоном/);
   assert.match(why[1], /\+0\.4 → -8\.0/);
 });
+
+test('история: строка точности', () => {
+  assert.equal(R.playedLine({ player: 'w' }), '');
+  const evals = Array.from({ length: 41 }, () => 20);
+  assert.match(R.playedLine({ player: 'b', analysis: { evals, counts: { b: {} } } }), /^точность 100 · ≈ \d+ Elo$/);
+  assert.equal(R.playedLine({ player: 'w', analysis: { evals: evals.slice(0, 9) } }), 'точность 100');
+});

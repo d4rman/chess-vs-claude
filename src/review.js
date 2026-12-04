@@ -132,6 +132,16 @@ export function explainMove(moves, i, evals) {
 
 const evalText = (w) => (w > 0 ? '+' : '') + (w / 100).toFixed(1);
 
+// Строка для списка партий: «точность 94.6 · ≈ 2400 Elo» за игрока h.player, '' если разбора нет
+export function playedLine(h) {
+  const ev = h?.analysis?.evals;
+  if (!ev || !h.player) return '';
+  const acc = gameAccuracy(ev)[h.player];
+  if (acc == null) return '';
+  const few = (ev.length - 1) / 2 < 10; // как на экране разбора: меньше 10 ходов, Elo не считаем
+  return `точность ${acc}` + (few ? '' : ` · ≈ ${gameElo(acc, h.analysis.counts?.[h.player])} Elo`);
+}
+
 // Жертва: отдали фигуру (не пешку) под бой так, что чистый минус не меньше 2 пешек
 export function isSacrifice(after, move) {
   const v = VAL[move.promotion || move.piece];

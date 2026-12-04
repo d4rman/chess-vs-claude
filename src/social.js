@@ -1,5 +1,6 @@
 // Экраны «Профиль», «Друзья» и чужой профиль. Данные: локальная история (свой профиль) или Supabase.
 import * as cloud from './cloud.js';
+import * as R from './review.js';
 import * as S from './stats.js';
 import { divisionOf } from './ranked.js';
 
@@ -53,7 +54,7 @@ function gamesList(el, games, meName) {
     const b = document.createElement('button');
     b.className = 'person';
     b.innerHTML = `<div class="grow"><div><b class="res-${esc(h.outcome)}">${RES[h.outcome] || ''}</b> · ${esc(h.opponent)}</div>
-      <div class="tag">${new Date(h.date).toLocaleDateString('ru-RU')} · ${esc(h.reason)}${h.analysis ? ' · есть разбор' : ''}</div></div><span class="muted">›</span>`;
+      <div class="tag">${new Date(h.date).toLocaleDateString('ru-RU')} · ${esc(h.reason)}${R.playedLine(h) ? ' · ' + R.playedLine(h) : h.analysis ? ' · есть разбор' : ''}</div></div><span class="muted">›</span>`;
     b.onclick = () => D.openReview(h, meName);
     el.appendChild(b);
   }

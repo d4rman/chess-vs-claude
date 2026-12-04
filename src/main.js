@@ -1137,6 +1137,7 @@ function renderHistory() {
     const res = { win: 'Победа', loss: 'Поражение', draw: 'Ничья' }[h.outcome];
     d.innerHTML = `<div>${new Date(h.date).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' })} · ${h.opponent}</div>
       <div><b class="res-${h.outcome}">${res}</b> <span class="muted">(${h.reason}${h.cost ? `, $${h.cost.toFixed(4)}` : ''})</span></div>
+      <div class="acc-line">${R.playedLine(h) ? 'Ты: ' + R.playedLine(h) : '<span class="muted">без разбора</span>'}</div>
       <div class="row"><button class="small">Открыть</button><button class="small">Скопировать PGN</button></div>`;
     const [openBtn, copyBtn] = d.querySelectorAll('button');
     openBtn.onclick = () => openReview(h);
