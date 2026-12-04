@@ -123,7 +123,8 @@ export function buildReview(moves, positions) {
     const gap = p.second ? (wpBefore - winPct(relCp(p.second))) / 100 : 1;
     let c;
     if (legalCount === 1) c = 'forced';
-    else if (isBest || loss < 0.005) {
+    // «Лучший» только за ход движка или равный ему по оценке (разница меньше 0.1 пешки), иначе в выигранной позиции лучшим стал бы почти любой ход
+    else if (isBest || relCp(p.score) + relCp(positions[i + 1]?.score) < 10) {
       if (isBest && isSacrifice(chess, move) && wpAfter >= 50 && wpBefore < 95) c = 'brilliant';
       else if (isBest && gap >= 0.2 && wpBefore < 95) c = 'great';
       else c = 'best';

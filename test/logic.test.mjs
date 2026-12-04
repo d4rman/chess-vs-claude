@@ -181,6 +181,9 @@ test('разбор: ход под мат = зевок, даже в плохой 
   assert.equal(r2.cls[0], 'blunder');
   const r3 = R.buildReview(['e4', 'a6'], [s(30, 'e2e4'), { score: { mate: 1 }, uci: 'e7e5', second: { cp: 0 } }, s(40, 'x')]);
   assert.equal(r3.cls[1], 'miss'); // был мат, сыграл другое
+  // +800: d4 вместо e4 теряет 0.5 пешки, шанс почти не меняется, но это не «лучший»
+  const r4 = R.buildReview(['d4'], [s(800, 'e2e4'), s(-750, 'x')]);
+  assert.equal(r4.cls[0], 'excellent');
 });
 
 import * as P from '../src/puzzles.js';
