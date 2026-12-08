@@ -473,3 +473,15 @@ test('история: строка точности', () => {
   assert.match(R.playedLine({ player: 'b', analysis: { evals, counts: { b: {} } } }), /^точность 100 · ≈ \d+ Elo$/);
   assert.equal(R.playedLine({ player: 'w', analysis: { evals: evals.slice(0, 9) } }), 'точность 100');
 });
+
+test('разбор: пояснение любого хода', () => {
+  const moves = ['e4', 'e5', 'Qh5', 'Nc6', 'Bc4', 'Nf6', 'Qxf7#'];
+  const evals = [30, 30, 0, 20, 40, 40, 9999, 10000];
+  const mate = R.describeMove(moves, 6, evals, 'best', null);
+  assert.match(mate[0], /^Лучший ход/);
+  assert.match(mate[1], /^Берёт пешку, ставит мат\.$/);
+  assert.match(R.describeMove(moves, 2, evals, 'good', 'Nf3')[0], /Nf3 был точнее/);
+  const bl = R.describeMove(moves, 5, evals, 'blunder', 'g6');
+  assert.match(bl[0], /^Зевок/);
+  assert.match(bl[1], /мат в 1/);
+});

@@ -125,12 +125,44 @@ export function explainMove(moves, i, evals) {
       : `${NAME[worst.type]} на ${worst.square} без защиты, ${it} бьют ${BY[worst.by]}.`);
   }
   if (Math.abs(before) < 9000 && Math.abs(after) < 9000) {
-    out.push(`Оценка ${evalText(sign * before)} → ${evalText(sign * after)}, шанс на победу ${pct(before)} → ${pct(after)}.`);
+    out.push(`Оценка за ${side === 'w' ? 'белых' : 'чёрных'} ${evalText(before)} → ${evalText(after)}, шанс на победу ${pct(before)} → ${pct(after)}.`);
   }
   return out;
 }
 
 const evalText = (w) => (w > 0 ? '+' : '') + (w / 100).toFixed(1);
+
+const ACC = { p: 'пешку', n: 'коня', b: 'слона', r: 'ладью', q: 'ферзя' };
+const REASON = {
+  brilliant: 'Блестящий ход: жертва фигуры, которая работает. Найти такое очень трудно.',
+  great: 'Отличный ход: единственный сильный в позиции, остальные заметно хуже.',
+  best: 'Лучший ход: так сыграл бы движок.',
+  forced: 'Вынужденный ход: других ходов не было.',
+  inaccuracy: 'Неточность: ход немного ухудшает позицию.',
+  mistake: 'Ошибка: ход заметно ухудшает позицию.',
+  miss: 'Упущение: соперник перед этим ошибся, а этот ход ошибку не наказал.',
+  blunder: 'Зевок: ход сильно ухудшает позицию, теряет материал или партию.',
+};
+
+// Пояснение к ходу любого класса: почему он такой и что он сделал. best: SAN лучшего хода или null
+export function describeMove(moves, i, evals, c, best) {
+  const out = [];
+  if (c === 'excellent') out.push(`Превосходный ход: почти как лучший${best ? ` (${best})` : ''}, разница минимальная.`);
+  else if (c === 'good') out.push(`Хороший ход, но ${best ? best + ' был' : 'был ход'} точнее.`);
+  else if (REASON[c]) out.push(REASON[c]);
+  const ch = new Chess();
+  for (let k = 0; k < i; k++) ch.move(moves[k]);
+  const m = ch.move(moves[i]);
+  const acts = [];
+  if (m.captured) acts.push(`берёт ${ACC[m.captured]}`);
+  if (m.promotion) acts.push(`превращает пешку в ${{ q: 'ферзя', r: 'ладью', b: 'слона', n: 'коня' }[m.promotion]}`);
+  if (m.isKingsideCastle() || m.isQueensideCastle()) acts.push('рокировка, король в безопасности');
+  if (ch.isCheckmate()) acts.push('ставит мат');
+  else if (ch.inCheck()) acts.push('объявляет шах');
+  if (acts.length) out.push(acts.join(', ').replace(/^./, (x) => x.toUpperCase()) + '.');
+  if (!['brilliant', 'great', 'best', 'excellent', 'good', 'forced'].includes(c)) out.push(...explainMove(moves, i, evals));
+  return out;
+}
 
 // Строка для списка партий: «точность 94.6 · ≈ 2400 Elo» за игрока h.player, '' если разбора нет
 export function playedLine(h) {

@@ -111,6 +111,7 @@ const cg = Chessground($('board'), {
 
 // Что показано на доске: партия из истории (review) или текущая; viewPly = номер полухода при просмотре
 let viewPly = null;
+let bestView = null; // номер полухода, вместо которого на доске показан лучший ход движка
 let review = null;
 const shown = () => review || game;
 const shownPly = () => viewPly ?? shown().moves.length;
@@ -132,8 +133,13 @@ function render() {
   const full = L.replay(g.moves, g.fen);
   const hist = full.history({ verbose: true });
   const ply = shownPly();
-  const chess = ply === g.moves.length ? full : displayed();
-  const last = hist[ply - 1];
+  let chess = ply === g.moves.length ? full : displayed();
+  let last = hist[ply - 1];
+  const bestSan = bestView === ply && (review || g.result) ? g.analysis?.best[ply - 1] : null;
+  if (bestSan) { // «Показать лучший»: позиция до хода плюс ход движка
+    chess = L.replay(g.moves.slice(0, ply - 1), g.fen);
+    last = chess.move(bestSan);
+  }
   const live = !review && ply === g.moves.length;
   const local = g.mode === 'local' && !review;
   const side = local ? chess.turn() : g.player; // вдвоём: доска повёрнута к тому, чей ход
@@ -146,7 +152,7 @@ function render() {
     lastMove: last ? [last.from, last.to] : undefined,
     check: chess.inCheck(),
     movable: { color: L.colorName(side), dests: myTurn ? L.destsOf(chess) : new Map() },
-    drawable: { autoShapes: shapes(g, ply, chess.fen(), live) },
+    drawable: { autoShapes: bestSan ? [{ orig: last.to, customSvg: { html: boardBadge('best') } }] : shapes(g, ply, chess.fen(), live) },
   });
   if (flip) cg.redrawAll(); // иначе после переворота стрелки рисуются со старыми координатами
 
@@ -273,10 +279,17 @@ function renderReview(g, ply) {
     const san = g.moves[ply - 1];
     const who = (ply - 1) % 2 === (g.player === 'w' ? 0 : 1) ? (review?.me || 'Вы') : 'Соперник';
     const best = a.best[ply - 1];
-    const why = GOOD.includes(c) ? [] : R.explainMove(g.moves, ply - 1, a.evals);
-    const tail = (GOOD.includes(c) || !best ? '' : `<div class="mc-best">Лучше было <b>${best}</b></div>`)
-      + why.map((t) => `<div class="mc-why">${t}</div>`).join('');
-    card.innerHTML = `<div class="mc-line">${R.badgeSvg(c, 26)}<span><b>${who}: ${san}</b> <span style="color:${m.color}">${m.label.toLowerCase()}</span></span><span class="mc-eval">${L.evalText(a.evals[ply])}</span></div>${tail}`;
+    const why = bestView === ply ? [] : R.describeMove(g.moves, ply - 1, a.evals, c, best);
+    const canShow = best && (review || g.result) && !['best', 'great', 'brilliant', 'forced'].includes(c); // в идущей партии доску не подменяем
+    const tail = (canShow && bestView !== ply ? `<div class="mc-best">Лучший ход: <b>${best}</b></div>` : '')
+      + why.map((t) => `<div class="mc-why">${t}</div>`).join('')
+      + (canShow ? `<button id="btn-show-best" class="small">${bestView === ply ? 'Вернуться к ходу партии' : 'Показать лучший'}</button>` : '');
+    const head = bestView === ply
+      ? `${R.badgeSvg('best', 26)}<span><b>На доске лучший ход: ${best}</b></span>`
+      : `${R.badgeSvg(c, 26)}<span><b>${who}: ${san}</b> <span style="color:${m.color}">${m.label.toLowerCase()}</span></span><span class="mc-eval">${L.evalText(a.evals[ply])}</span>`;
+    card.innerHTML = `<div class="mc-line">${head}</div>${tail}`;
+    const sb = $('btn-show-best');
+    if (sb) sb.onclick = () => { bestView = bestView === ply ? null : ply; render(); };
   }
 
   const me = g.player;
@@ -370,6 +383,7 @@ function goPly(p) {
   const n = shown().moves.length;
   p = Math.max(0, Math.min(n, p));
   viewPly = p === n ? null : p;
+  bestView = null;
   render();
   updateEval();
 }
