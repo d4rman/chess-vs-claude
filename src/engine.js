@@ -91,7 +91,8 @@ export class Engine {
         const score = parseScore(l);
         if (!score) continue;
         const n = +(l.match(/ multipv (\d+)/)?.[1] || 1);
-        pvs[n - 1] = { score, uci: l.match(/ pv (\S+)/)?.[1] || null };
+        const line = l.match(/ pv (.+)$/)?.[1].trim().split(' ') || [];
+        pvs[n - 1] = { score, uci: line[0] || null, line };
       }
       return { uci: best === '(none)' ? null : best, score: pvs[0]?.score || null, pvs: pvs.filter(Boolean) };
     });

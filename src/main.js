@@ -114,6 +114,7 @@ const cg = Chessground($('board'), {
 // Что показано на доске: партия из истории (review) или текущая; viewPly = номер полухода при просмотре
 let viewPly = null;
 let bestView = null; // номер полухода, вместо которого на доске показан лучший ход движка
+let bestLine = null; // {ply, sans: вариант движка с лучшего хода, step: сколько ходов варианта на доске}
 // «Проверить свой вариант» в разборе: свои ходы за обе стороны от позиции перед ходом ply, движок оценивает каждую позицию
 let sandbox = null; // {ply, moves: [san], info: {fen, cp (за белых), best (san) | null} | null}
 const sandboxChess = (g) => { const c = L.replay(g.moves.slice(0, sandbox.ply), g.fen); for (const m of sandbox.moves) c.move(m); return c; };
@@ -141,9 +142,10 @@ function render() {
   let chess = ply === g.moves.length ? full : displayed();
   let last = hist[ply - 1];
   const bestSan = bestView === ply && (review || g.result) ? g.analysis?.best[ply - 1] : null;
-  if (bestSan) { // «Показать лучший»: позиция до хода плюс ход движка
+  if (bestSan) { // «Показать лучший»: позиция до хода плюс ход движка и, если посчитан, его вариант
     chess = L.replay(g.moves.slice(0, ply - 1), g.fen);
-    last = chess.move(bestSan);
+    const line = bestLine?.ply === ply ? bestLine.sans.slice(0, bestLine.step) : [bestSan];
+    for (const s of line) last = chess.move(s);
   }
   if (sandbox) {
     chess = sandboxChess(g);
@@ -278,6 +280,12 @@ function renderReview(g, ply) {
   $('review-summary').hidden = !a;
   if (!a) return;
   renderGraph(a.evals, a.cls, ply);
+  // ключевые моменты: зевки, ошибки, упущения и сильные находки обеих сторон
+  const keys = a.cls.map((c, i) => ({ c, i })).filter(({ c }) => ['blunder', 'mistake', 'miss', 'brilliant', 'great'].includes(c));
+  $('key-moments').innerHTML = keys.length
+    ? '<span class="muted small-text">Ключевые моменты:</span>' + keys.map(({ c, i }) =>
+      `<button class="km${i === ply - 1 ? ' on' : ''}" data-ply="${i + 1}" style="--c:${R.CLASS_META[c].color}">${Math.floor(i / 2) + 1}${i % 2 ? '…' : '.'} ${g.moves[i]} ${R.CLASS_META[c].sym}</button>`).join('')
+    : '';
 
   const card = $('move-card');
   if (ply === 0) {
@@ -293,12 +301,20 @@ function renderReview(g, ply) {
     const tail = (canShow && bestView !== ply ? `<div class="mc-best">Лучший ход: <b>${best}</b></div>` : '')
       + why.map((t) => `<div class="mc-why">${t}</div>`).join('')
       + (canShow ? `<button id="btn-show-best" class="small">${bestView === ply ? 'Вернуться к ходу партии' : 'Показать лучший'}</button>` : '');
+    const bl = bestLine?.ply === ply ? bestLine : null;
+    const lineHtml = bestView !== ply ? '' : !bl ? '<div class="mc-why">Движок считает продолжение…</div>'
+      : `<div class="mc-why">${bl.sans.map((s, j) => { const k = ply - 1 + j; return `${k % 2 === 0 ? (k / 2 + 1) + '. ' : j === 0 ? ((k + 1) / 2) + '... ' : ''}${j < bl.step ? `<b>${s}</b>` : s}`; }).join(' ')}</div>
+        <div class="row"><button id="bl-prev" class="small"${bl.step > 1 ? '' : ' disabled'}>‹ Назад</button><button id="bl-next" class="small"${bl.step < bl.sans.length ? '' : ' disabled'}>Дальше ›</button></div>`;
     const head = bestView === ply
-      ? `${R.badgeSvg('best', 26)}<span><b>На доске лучший ход: ${best}</b></span>`
+      ? `${R.badgeSvg('best', 26)}<span><b>Вариант движка с ходом ${best}</b></span>`
       : `${R.badgeSvg(c, 26)}<span><b>${who}: ${san}</b> <span style="color:${m.color}">${m.label.toLowerCase()}</span></span><span class="mc-eval">${L.evalText(a.evals[ply])}</span>`;
-    card.innerHTML = `<div class="mc-line">${head}</div>${tail}`;
+    card.innerHTML = `<div class="mc-line">${head}</div>${lineHtml}${tail}`;
     const sb = $('btn-show-best');
-    if (sb) sb.onclick = () => { bestView = bestView === ply ? null : ply; render(); };
+    if (sb) sb.onclick = () => { bestView = bestView === ply ? null : ply; render(); if (bestView) loadBestLine(g, ply, best); };
+    if (bl) {
+      $('bl-prev').onclick = () => { bl.step--; render(); };
+      $('bl-next').onclick = () => { bl.step++; render(); };
+    }
     if (review || g.result) {
       card.insertAdjacentHTML('beforeend', '<button id="btn-sandbox" class="small">Проверить свой вариант</button>');
       $('btn-sandbox').onclick = () => { sandbox = { ply: ply - 1, moves: [], info: null }; bestView = null; render(); sandboxEval(); };
@@ -416,6 +432,7 @@ function goPly(p) {
   render();
   updateEval();
 }
+$('key-moments').onclick = (e) => { const t = e.target.closest('[data-ply]'); if (t) goPly(+t.dataset.ply); };
 $('moves').onclick = (e) => { const t = e.target.closest('[data-ply]'); if (t) goPly(+t.dataset.ply); };
 $('nav-first').onclick = () => goPly(0);
 $('nav-prev').onclick = () => goPly(shownPly() - 1);
@@ -457,6 +474,23 @@ function sandboxShapes(chess) {
   const inf = sandbox.info;
   if (!inf || inf.fen !== chess.fen() || !inf.uci) return [];
   return [{ orig: inf.uci.slice(0, 2), dest: inf.uci.slice(2, 4), brush: 'green' }];
+}
+
+// Вариант движка после лучшего хода: до 8 полуходов в SAN
+async function loadBestLine(g, ply, best) {
+  if (bestLine?.ply === ply) return;
+  const c = L.replay(g.moves.slice(0, ply - 1), g.fen);
+  c.move(best);
+  try {
+    const r = await engine.search(c.fen(), { skill: 20, movetime: 700 });
+    const sans = [best];
+    for (const u of (r.pvs[0]?.line || []).slice(0, 7)) {
+      try { sans.push(c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }).san); } catch { break; }
+    }
+    if (bestView !== ply) return;
+    bestLine = { ply, sans, step: 1 };
+    render();
+  } catch (e) { showError('Движок не ответил: ' + e.message); }
 }
 
 async function sandboxEval() {
