@@ -89,7 +89,7 @@ export class Engine {
       const pvs = [];
       for (const l of lines) {
         const score = parseScore(l);
-        if (!score) continue;
+        if (!score || / (upper|lower)bound /.test(l)) continue; // у граничных оценок вариант обрезан
         const n = +(l.match(/ multipv (\d+)/)?.[1] || 1);
         const line = l.match(/ pv (.+)$/)?.[1].trim().split(' ') || [];
         pvs[n - 1] = { score, uci: line[0] || null, line };
