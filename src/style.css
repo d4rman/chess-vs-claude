@@ -400,3 +400,24 @@ input[type=password], input[type=text], input[type=email], input[type=search], s
 .home-continue { background: linear-gradient(120deg, rgba(129, 182, 76, .25), transparent 60%), var(--btn-grad); }
 .streak-chip.on { box-shadow: var(--edge), 0 0 16px rgba(255, 178, 63, .35); }
 .acc-val { text-shadow: 0 2px 12px rgba(0, 0, 0, .5); }
+
+/* ---------- анимации ---------- */
+@keyframes screen-in { from { opacity: 0; } to { opacity: 1; } } /* без сдвига: chessground запоминает координаты доски */
+@keyframes pop-in { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: none; } }
+@keyframes tile-in { from { opacity: 0; transform: translateY(14px) scale(.97); } to { opacity: 1; transform: none; } }
+@keyframes fx-mate { 0% { box-shadow: 0 0 0 0 rgba(229, 96, 79, 0); } 25% { box-shadow: 0 0 0 6px rgba(229, 96, 79, .9), 0 0 40px 10px rgba(229, 96, 79, .6); } 100% { box-shadow: 0 0 0 0 rgba(229, 96, 79, 0); } }
+@keyframes fx-solved { 0% { box-shadow: 0 0 0 0 rgba(129, 182, 76, 0); } 25% { box-shadow: 0 0 0 6px rgba(129, 182, 76, .9), 0 0 40px 10px rgba(129, 182, 76, .6); } 100% { box-shadow: 0 0 0 0 rgba(129, 182, 76, 0); } }
+@keyframes award-in { 0% { opacity: 0; transform: scale(.6); } 60% { opacity: 1; transform: scale(1.08); text-shadow: 0 0 18px rgba(255, 213, 74, .9); } 100% { transform: none; } }
+.screen:not([hidden]) { animation: screen-in .24s ease-out; }
+dialog[open] { animation: pop-in .2s ease-out; }
+.home-grid > button { animation: tile-in .35s ease-out backwards; }
+.home-grid > button:nth-child(2) { animation-delay: .03s; } .home-grid > button:nth-child(3) { animation-delay: .06s; }
+.home-grid > button:nth-child(4) { animation-delay: .09s; } .home-grid > button:nth-child(5) { animation-delay: .12s; }
+.home-grid > button:nth-child(6) { animation-delay: .15s; } .home-grid > button:nth-child(7) { animation-delay: .18s; }
+.home-grid > button:nth-child(8) { animation-delay: .21s; } .home-grid > button:nth-child(9) { animation-delay: .24s; }
+#board.fx-mate cg-container { animation: fx-mate 1.3s ease-out; border-radius: 2px; }
+#board.fx-solved cg-container { animation: fx-solved 1.3s ease-out; border-radius: 2px; }
+.ach-new:not([hidden]) { animation: award-in .6s ease-out; }
+#move-card, #key-moments .km { transition: background .2s, transform .15s; }
+button { transition: filter .1s, transform .08s, box-shadow .08s; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

@@ -533,6 +533,15 @@ function onUserMove(orig, dest) {
   play(cands[0]);
 }
 
+// вспышка доски: мат или решённая задача
+function flash(kind) {
+  const b = $('board');
+  b.classList.remove('fx-mate', 'fx-solved');
+  void b.offsetWidth; // перезапуск анимации
+  b.classList.add('fx-' + kind);
+  setTimeout(() => b.classList.remove('fx-' + kind), 1400);
+}
+
 function applyMove(san) {
   if (game.clock) Clock.afterMove(game.clock, turnOf(game), Date.now());
   game.moves.push(san);
@@ -546,6 +555,8 @@ function applyMove(san) {
     render();
     updateEval();
     if (settings.sound) moveFeedback(chess.history({ verbose: true }).at(-1));
+    if (chess.isCheckmate()) flash('mate');
+    else if (game.mode === 'puzzle' && game.result && !game.failed) flash('solved');
   }
   if (game.result && game.mode !== 'puzzle') finish();
   else if (!game.result) maybeAiTurn();
