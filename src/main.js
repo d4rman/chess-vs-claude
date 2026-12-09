@@ -24,6 +24,7 @@ import { initSocial, renderProfile, renderFriends } from './social.js';
 import { initOpenings, showList as showOpenings, setProgress } from './openings-ui.js';
 import * as A from './achievements.js';
 import { initMods, showModMenu } from './mod-ui.js';
+import { initCoop, showCoopMenu } from './coop.js';
 
 const $ = (id) => document.getElementById(id);
 const K = { settings: 'chess.settings', game: 'chess.game', history: 'chess.history', puzzles: 'chess.puzzles', pzGame: 'chess.pzgame', ach: 'chess.ach', ranked: 'chess.ranked', streak: 'chess.streak', openings: 'chess.openings' };
@@ -606,7 +607,7 @@ async function engineMove(chess) {
   const bot = game.botCfg || (game.bot ? BOTS[game.bot] : null);
   if (bot && Math.random() < bot.random) { await sleep(bot.movetime + 200); return { san: randomMove(chess) }; }
   const lv = bot || SF_LEVELS[game.level];
-  const ch = game.character && game.character !== 'normal' ? game.character : null;
+  const ch = bot?.style || (game.character && game.character !== 'normal' ? game.character : null);
   const r = await engine.search(chess.fen(), {
     skill: lv.skill ?? 20,
     elo: bot ? bot.uciElo || null : game.level === 'elo' ? game.elo : null,
@@ -1368,7 +1369,7 @@ function showScreen(name) {
 
 // t: game | puzzle | profile | friends | more | person; load = подгрузить слот партии/задачи на доску
 function showTab(t, load = true) {
-  const tabOf = { person: 'friends', openings: 'more', opening: 'more', ranked: 'profile', home: 'game', mod: 'game', modmenu: 'game' };
+  const tabOf = { person: 'friends', openings: 'more', opening: 'more', ranked: 'profile', home: 'game', mod: 'game', modmenu: 'game', coop: 'game', coopmenu: 'game' };
   for (const b of $('tabs').children) b.classList.toggle('on', b.dataset.tab === (tabOf[t] || t));
   const board = t === 'game' || t === 'puzzle';
   showScreen(board ? 'game' : t);
@@ -1431,6 +1432,7 @@ async function syncHistory() {
 
 initOpenings({ showTab, sound: () => settings.sound, changed: () => pushSync() });
 initMods({ showTab, engine, sound: () => settings.sound, feedback: moveFeedback, askPromotion, played: markActive });
+initCoop({ showTab, engine, sound: () => settings.sound, feedback: moveFeedback, askPromotion, played: markActive });
 $('btn-more-openings').onclick = showOpenings;
 $('btn-more-ranked').onclick = () => showTab('ranked');
 
@@ -1457,6 +1459,7 @@ function renderHome() {
       <button data-go="openings"><b>Дебюты</b><span>дебюты и гамбиты, тренировка</span></button>
       <button data-go="daily"><b>Задача дня</b><span>${load(K_DAILY, {}).day === dayUTC() ? 'решена сегодня' : 'одна на всех, таблица друзей'}</span></button>
       <button data-go="mistakes"><b>Мои ошибки</b><span>позиции, где ты ошибся</span></button>
+      <button data-go="coop"><b>Вдвоём против бота</b><span>с другом по сети, выбираете ход вместе</span></button>
       <button data-go="mod"><b>Мод со скиллами</b><span>портал, связь, обмен, возрождение</span></button>
     </div>`;
 }
@@ -1469,6 +1472,7 @@ $('scr-home').onclick = (e) => {
   if (v === 'daily') return startDaily();
   if (v === 'mistakes') return startMistake();
   if (v === 'mod') return showModMenu();
+  if (v === 'coop') return showCoopMenu();
   settings.mode = v;
   saveSettings();
   showTab('game');

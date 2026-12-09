@@ -28,6 +28,13 @@ export const BOTS = {
   rustam: { name: 'IM Marcus Webb', elo: 2200, about: 'Тактика и точный расчёт', uciElo: 2200, movetime: 1000, random: 0 },
   vega: { name: 'GM Elena Vega', elo: 2500, about: 'Почти не ошибается', uciElo: 2500, movetime: 1200, random: 0 },
   zero: { name: 'Zero', elo: 3000, about: 'Полная сила движка', skill: 20, movetime: 2000, random: 0 },
+  // Звёзды: бот в их стиле и примерно на их уровне; это не они сами
+  levy: { name: 'Леви Розман', elo: 2350, about: 'GothamChess. Любит атаки и ловушки', uciElo: 2350, movetime: 1000, random: 0, style: 'attacker' },
+  polgar: { name: 'Юдит Полгар', elo: 2730, about: 'Острая атакующая игра', uciElo: 2730, movetime: 1300, random: 0, style: 'attacker' },
+  fischer: { name: 'Бобби Фишер', elo: 2785, about: 'Классика и ясные планы', uciElo: 2785, movetime: 1400, random: 0, style: 'positional' },
+  naka: { name: 'Хикару Накамура', elo: 2800, about: 'Король блица, давит без остановки', uciElo: 2800, movetime: 1400, random: 0, style: 'attacker' },
+  kasparov: { name: 'Гарри Каспаров', elo: 2850, about: 'Динамика и инициатива', uciElo: 2850, movetime: 1500, random: 0, style: 'attacker' },
+  magnus: { name: 'Магнус Карлсен', elo: 2850, about: 'Дожимает малейший перевес', uciElo: 2850, movetime: 1600, random: 0, style: 'positional' },
 };
 export const DEFAULT_BOT = 'gena';
 

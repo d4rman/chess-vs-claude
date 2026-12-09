@@ -485,3 +485,22 @@ test('статистика недели', async () => {
   assert.equal(w.blunders, 2);
   assert.deepEqual(w.best, { id: 'italian', n: 1, pts: 1 });
 });
+
+test('вдвоём против бота: совпадение, расхождение, бот', async () => {
+  const C = await import('../src/coop-logic.js');
+  let s = C.newCoop('gena', 'w');
+  s = C.propose(s, 'a', 'e4');
+  assert.deepEqual(s.moves, []);
+  assert.equal(C.needsMe(s, 'b'), true);
+  assert.equal(C.needsMe(s, 'a'), false);
+  s = C.propose(s, 'b', 'e3');
+  assert.equal(C.acceptPartner(s, 'a').moves[0], 'e3');
+  s = C.propose(s, 'b', 'e4'); // друг передумал и совпал
+  assert.deepEqual(s.moves, ['e4']);
+  assert.deepEqual(s.props, {});
+  assert.equal(C.propose(s, 'a', 'e5'), null); // ход бота
+  s = C.botMove(s, 'e7e5');
+  assert.deepEqual(s.moves, ['e4', 'e5']);
+  assert.equal(C.botMove(s, 'd2d4'), null);
+  assert.equal(C.resign(s).result.winner, 'b');
+});

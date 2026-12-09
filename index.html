@@ -123,6 +123,18 @@
     <section id="scr-ranked" class="screen page" hidden></section>
     <section id="scr-home" class="screen page" hidden></section>
     <section id="scr-modmenu" class="screen page" hidden></section>
+    <section id="scr-coopmenu" class="screen page" hidden></section>
+    <section id="scr-coop" class="screen" hidden>
+      <div class="player"><div class="ava" id="coop-ava-top">?</div><div class="pname"><b id="coop-top-name"></b></div></div>
+      <div class="board-row"><div id="coop-board"></div></div>
+      <div class="player"><div class="ava me">2</div><div class="pname"><b id="coop-me-name"></b></div></div>
+      <div id="coop-status"></div>
+      <div class="row"><button id="coop-accept" class="primary" hidden></button></div>
+      <div id="coop-chat" class="card small-text"></div>
+      <div class="row"><input id="coop-msg" maxlength="300" placeholder="Почему этот ход?"><button id="coop-send">Отправить</button></div>
+      <div id="coop-moves" class="muted small-text"></div>
+      <div class="row mod-tools"><button id="coop-back">‹ Меню</button><button id="coop-resign">Сдаться</button></div>
+    </section>
 
     <section id="scr-mod" class="screen" hidden>
       <div class="player">

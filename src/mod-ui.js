@@ -66,7 +66,7 @@ export async function showModMenu() {
 async function renderNet() {
   const box = $('mod-net');
   try {
-    const [friends, games] = await Promise.all([cloud.friends(), cloud.modGames()]);
+    const [friends, games] = await Promise.all([cloud.friends(), cloud.modGames().then((r) => r.filter((g) => g.state?.kind !== 'coop'))]);
     const name = (id) => esc(friends.find((f) => f.id === id)?.username || 'друг');
     const mine = (g) => (g.white === cloud.me.id ? 'w' : 'b');
     const rows = games.map((g) => {
