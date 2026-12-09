@@ -75,6 +75,17 @@ function awardsHtml(got) {
 }
 
 // Чем игрок играет чаще всего и с каким результатом, отдельно белыми и чёрными
+function weekHtml(hist) {
+  const w = S.weekStats(hist, Date.now(), (h) => (h.analysis?.evals && h.player ? R.gameAccuracy(h.analysis.evals)[h.player] : null), mainOpening);
+  if (!w.n) return '<div class="section-title">Эта неделя</div><div class="card muted small-text">За 7 дней партий не было.</div>';
+  const name = (id) => ACHIEVEMENTS.find((a) => a.id === id)?.name || id;
+  return `<div class="section-title">Эта неделя</div><div class="card week">
+    <div class="tiles"><div class="tile"><b>${w.n}</b><span>партий</span></div><div class="tile win"><b>${w.win}</b><span>побед</span></div>
+    <div class="tile"><b>${w.acc ?? '–'}</b><span>точность</span></div><div class="tile loss"><b>${w.blunders ?? '–'}</b><span>ошибок за партию</span></div></div>
+    ${w.best ? `<p class="small-text">Лучший дебют: <b>${esc(name(w.best.id))}</b> · ${w.best.pts} из ${w.best.n}</p>` : ''}
+    ${w.acc == null ? '<p class="muted small-text">Разбери партии, чтобы видеть точность и ошибки.</p>' : ''}</div>`;
+}
+
 function openingStatsHtml(hist) {
   const by = { w: new Map(), b: new Map() };
   for (const h of hist) {
@@ -128,7 +139,7 @@ export function renderProfile() {
     name: cloud.me?.username || 'Вы',
     sub: cloud.me ? 'Профиль виден другим игрокам' : 'Без аккаунта: статистика только на этом устройстве',
     rows: S.rowsFromHistory(hist), puzzleRating: pz.rating, puzzlesSolved: pz.solved, ranked: D.rankedRating(), streak: D.streak(),
-  }) + D.rankedCard() + accountHtml() + awardsHtml(D.awards()) + openingStatsHtml(hist) + achHtml(D.achievements().ids, D.achievements().counts)
+  }) + weekHtml(hist) + D.rankedCard() + accountHtml() + awardsHtml(D.awards()) + openingStatsHtml(hist) + achHtml(D.achievements().ids, D.achievements().counts)
     + '<div class="section-title">Последние партии</div><div id="my-games"></div>';
   gamesList($('my-games'), hist.filter((h) => h.moves?.length).slice(0, 30), null);
   wireAccount();

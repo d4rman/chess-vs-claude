@@ -468,3 +468,20 @@ test('задача дня: номер зависит только от даты'
   assert.ok(a >= 0 && a < 5000);
   assert.notEqual(a, Pz.dailyIndex('2026-12-10', 5000));
 });
+
+test('статистика недели', async () => {
+  const St = await import('../src/stats.js');
+  const now = Date.parse('2026-12-10T12:00:00Z');
+  const h = [
+    { mode: 'stockfish', outcome: 'win', date: '2026-12-09T10:00:00Z', player: 'w', moves: ['e4'], analysis: { cls: ['blunder', 'best', 'mistake'] } },
+    { mode: 'stockfish', outcome: 'loss', date: '2026-12-08T10:00:00Z', player: 'b', moves: ['d4'] },
+    { mode: 'local', outcome: 'win', date: '2026-12-09T10:00:00Z' },
+    { mode: 'stockfish', outcome: 'win', date: '2026-11-01T10:00:00Z' },
+  ];
+  const w = St.weekStats(h, now, (x) => (x.analysis ? 90 : null), (m) => (m[0] === 'e4' ? 'italian' : null));
+  assert.equal(w.n, 2);
+  assert.equal(w.win, 1);
+  assert.equal(w.acc, 90);
+  assert.equal(w.blunders, 2);
+  assert.deepEqual(w.best, { id: 'italian', n: 1, pts: 1 });
+});
