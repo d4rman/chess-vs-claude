@@ -460,3 +460,11 @@ test('синхронизация: настройки берутся более �
   assert.equal(Sy.mergeAll({ settings: b }, { settings: a }).settings, b);
   assert.equal(Sy.mergeAll({ settings: a }, {}).settings, a);
 });
+
+test('задача дня: номер зависит только от даты', async () => {
+  const Pz = await import('../src/puzzles.js');
+  const a = Pz.dailyIndex('2026-12-09', 5000);
+  assert.equal(a, Pz.dailyIndex('2026-12-09', 5000));
+  assert.ok(a >= 0 && a < 5000);
+  assert.notEqual(a, Pz.dailyIndex('2026-12-10', 5000));
+});

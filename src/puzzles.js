@@ -12,6 +12,13 @@ export function pickPuzzle(list, rating, seen, rnd = Math.random) {
 }
 
 // Ход верный, если совпал с решением или (на последнем ходу) тоже ставит мат, как принимает Lichess
+// Номер задачи дня: одинаковый у всех для одной даты (YYYY-MM-DD, UTC)
+export function dailyIndex(day, n) {
+  let h = 2166136261;
+  for (const ch of day) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+  return h % n;
+}
+
 export function puzzleMoveOk(fen, uci, expected, isLast) {
   if (uci === expected) return true;
   if (!isLast) return false;

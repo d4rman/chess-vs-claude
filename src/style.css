@@ -392,6 +392,10 @@ input[type=password], input[type=text], input[type=email], input[type=search], s
 .home-grid [data-go="puzzle"] { --c: #e5604f; }
 .home-grid [data-go="openings"] { --c: #3cc7b4; }
 .home-grid [data-go="mod"] { --c: #9b6bff; }
+.home-grid [data-go="daily"] { --c: #ffd54a; }
+.home-grid [data-go="mistakes"] { --c: #ff7aa8; }
+#daily-board { margin: 8px 12px; }
+.daily-row { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); color: var(--text); }
 .home-grid b { font-size: 16px; }
 .home-continue { background: linear-gradient(120deg, rgba(129, 182, 76, .25), transparent 60%), var(--btn-grad); }
 .streak-chip.on { box-shadow: var(--edge), 0 0 16px rgba(255, 178, 63, .35); }

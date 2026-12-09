@@ -169,7 +169,7 @@ function render() {
   if (flip) cg.redrawAll(); // иначе после переворота стрелки рисуются со старыми координатами
 
   const puzzle = !review && g.mode === 'puzzle';
-  $('matchup').textContent = review ? review.opp : puzzle ? `Задача, рейтинг ${g.rating}` : local ? (side === 'w' ? 'Чёрные' : 'Белые') : opponentLabel(g);
+  $('matchup').textContent = review ? review.opp : puzzle ? (g.kind === 'daily' ? 'Задача дня' : g.kind === 'mistake' ? 'Твоя ошибка' : `Задача, рейтинг ${g.rating}`) : local ? (side === 'w' ? 'Чёрные' : 'Белые') : opponentLabel(g);
   $('sub-top').textContent = review ? review.sub
     : puzzle ? (g.result ? '' : `Найдите ход за ${g.player === 'w' ? 'белых' : 'чёрных'}`)
     : local ? localOp(g, side === 'w' ? 'b' : 'w')
@@ -200,6 +200,8 @@ function render() {
   $('review-bar').hidden = !review;
   $('btn-review-analyze').hidden = !review || !!review.analysis;
   $('puzzle-bar').hidden = !puzzle;
+  if (!puzzle || g.kind !== 'daily') $('daily-board').hidden = true;
+  else if ($('daily-board').hidden) renderDaily();
   $('btn-pz-solution').disabled = !!g.result;
   $('btn-undo').disabled = !!review || puzzle || !!g.result || !!g.clock || !!g.ranked || undoneMoves(g).length === g.moves.length;
   $('btn-resign').disabled = !!review || puzzle || !!g.result || g.moves.length === 0;
@@ -611,6 +613,7 @@ const savePz = () => save(K.puzzles, pz);
 const moveOf = (u) => ({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] });
 
 function rate(score) {
+  if (game.kind) return; // задача дня и свои ошибки рейтинг не меняют
   pz.rating = P.eloUpdate(pz.rating, game.rating, score);
   if (score) { pz.solved++; pz.streak++; } else { pz.failed++; pz.streak = 0; }
   savePz();
@@ -629,11 +632,23 @@ function puzzleCheckDone(chess) {
   if (game.moves.length < game.solution.length && !chess.isCheckmate()) return;
   game.result = { winner: game.player, reason: game.failed ? 'Решено, но не с первой попытки' : 'Решено!' };
   if (!game.failed) rate(1);
+  if (game.kind) kindDone(game.kind === 'daily' || !game.failed); // в задаче дня ошибки считаются попытками
 }
 
-function puzzleMove(m) {
+async function puzzleMove(m) {
   const n = game.moves.length;
-  if (P.puzzleMoveOk(current().fen(), P.uciOf(m), game.solution[n], n === game.solution.length - 1)) {
+  let ok = P.puzzleMoveOk(current().fen(), P.uciOf(m), game.solution[n], n === game.solution.length - 1);
+  if (!ok && game.kind === 'mistake') { // в своих ошибках засчитываем и ход не хуже лучшего
+    const g = game;
+    const c = current();
+    c.move(m.san);
+    $('status').textContent = 'Проверяю ход…';
+    try { const v = await evalWhite(c.fen()); ok = (g.player === 'w' ? 1 : -1) * (v - g.evalBest) >= -30; } catch { /* без движка только точный ход */ }
+    if (game !== g) return;
+    if (ok) game.solution[n] = P.uciOf(m);
+  }
+  if (!ok && game.kind === 'daily') game.tries = (game.tries || 1) + 1;
+  if (ok) {
     hint = null;
     hideError();
     return applyMove(m.san);
@@ -675,7 +690,95 @@ async function newPuzzle() {
   maybeAiTurn();
 }
 
-$('btn-pz-next').onclick = () => { if (review) closeReview(); newPuzzle(); };
+$('btn-pz-next').onclick = () => { if (review) closeReview(); if (game?.kind === 'mistake') startMistake(); else newPuzzle(); };
+
+// ---------- свои ошибки: позиции, где ты ошибся в разобранных партиях ----------
+const K_MS = 'chess.mistakes';
+function mistakeList() {
+  const out = [];
+  for (const h of load(K.history, [])) {
+    const a = h.analysis;
+    if (!a?.cls || !h.moves || !h.player) continue;
+    a.cls.forEach((c, i) => {
+      if ((i % 2 === 0 ? 'w' : 'b') === h.player && ['blunder', 'mistake', 'miss'].includes(c) && a.best[i]) out.push({ key: `${h.id}:${i}`, h, i });
+    });
+  }
+  return out;
+}
+function startMistake() {
+  const st = load(K_MS, { solved: [] });
+  const all = mistakeList();
+  if (!all.length) { showTab('home'); return alert('Пока нет разобранных партий с твоими ошибками. Сыграй и разбери несколько партий.'); }
+  const left = all.filter((m) => !st.solved.includes(m.key));
+  const pool = left.length ? left : all;
+  const m = pool[Math.floor(Math.random() * pool.length)];
+  const c = L.replay(m.h.moves.slice(0, m.i));
+  const mv = new Chess(c.fen()).move(m.h.analysis.best[m.i]);
+  boardTab = 'puzzle';
+  showTab('puzzle', false);
+  game = {
+    id: Date.now(), date: new Date().toISOString(), mode: 'puzzle', kind: 'mistake', key: m.key, fen: c.fen(),
+    solution: [mv.from + mv.to + (mv.promotion || '')], player: c.turn(), evalBest: m.h.analysis.evals[m.i],
+    moves: [], result: null, failed: false,
+    comment: { text: `${m.h.opponent}, ${new Date(m.h.date).toLocaleDateString('ru-RU')}. Здесь ты сыграл ${m.h.moves[m.i]} (${R.CLASS_META[m.h.analysis.cls[m.i]].label.toLowerCase()}). Найди ход сильнее. Осталось ошибок: ${left.length} из ${all.length}.` },
+  };
+  token++; busy = false; viewPly = null; hint = null;
+  hideError(); persist(); render();
+}
+
+// ---------- задача дня: одна на всех, результаты друзей ----------
+const K_DAILY = 'chess.daily';
+const dayUTC = () => new Date().toISOString().slice(0, 10);
+async function startDaily() {
+  try { puzzles ??= await (await fetch('./puzzles.json')).json(); } catch { return alert('Не удалось загрузить задачи. Проверь интернет.'); }
+  const day = dayUTC();
+  const i = P.dailyIndex(day, puzzles.length);
+  const [fen, line, rating] = puzzles[i];
+  boardTab = 'puzzle';
+  showTab('puzzle', false);
+  game = {
+    id: Date.now(), date: new Date().toISOString(), mode: 'puzzle', kind: 'daily', day, idx: i, fen, rating,
+    solution: line.split(' '), player: fen.split(' ')[1] === 'w' ? 'b' : 'w', started: Date.now(), tries: 1,
+    moves: [], comment: null, result: null, failed: false,
+  };
+  token++; busy = false; viewPly = null; hint = null;
+  hideError(); persist(); render(); renderDaily(); maybeAiTurn();
+}
+function kindDone(solved) {
+  if (game.kind === 'mistake') {
+    const st = load(K_MS, { solved: [] });
+    if (solved && !st.solved.includes(game.key)) { st.solved.push(game.key); save(K_MS, st); }
+    return;
+  }
+  const d = load(K_DAILY, {});
+  if (d.day === game.day) return renderDaily(); // засчитывается только первая попытка дня
+  const secs = Math.round((Date.now() - game.started) / 1000);
+  save(K_DAILY, { day: game.day, solved, tries: game.tries || 1, secs });
+  markActive();
+  if (cloud.me) cloud.saveDaily(game.day, solved, game.tries || 1, secs).then(renderDaily, renderDaily);
+  else renderDaily();
+}
+async function renderDaily() {
+  const el = $('daily-board');
+  el.hidden = game?.kind !== 'daily';
+  if (el.hidden) return;
+  const mine = load(K_DAILY, {});
+  const done = mine.day === game.day;
+  const fmt = (r) => r.solved ? `решил${r.tries > 1 ? `, попыток ${r.tries}` : ' с первой'} · ${Math.floor(r.secs / 60)}:${String(r.secs % 60).padStart(2, '0')}` : 'не решил';
+  el.innerHTML = `<b>Задача дня ${game.day.split('-').reverse().join('.')}</b><p class="muted small-text">${done ? 'Ты: ' + fmt(mine) : 'Реши, чтобы попасть в таблицу. Засчитывается первая попытка.'}</p><div id="daily-rows" class="small-text muted">${cloud.me ? 'Загружаю друзей…' : 'Войди в аккаунт, чтобы видеть результаты друзей.'}</div>`;
+  if (!cloud.me) return;
+  try {
+    const [rows, fr] = await Promise.all([cloud.dailyResults(game.day), cloud.friends()]);
+    const name = new Map(fr.map((p) => [p.id, p.username]));
+    name.set(cloud.me.id, cloud.me.username + ' (ты)');
+    rows.sort((a, b) => (b.solved - a.solved) || (a.tries - b.tries) || (a.secs - b.secs));
+    $('daily-rows').innerHTML = rows.length
+      ? rows.map((r, k) => `<div class="daily-row"><span>${k + 1}. ${esc(name.get(r.user_id) || 'игрок')}</span><span>${fmt(r)}</span></div>`).join('')
+      : 'Сегодня ещё никто из друзей не решал.';
+  } catch (e) {
+    $('daily-rows').textContent = 'Таблица недоступна: ' + e.message;
+  }
+}
 $('btn-pz-solution').onclick = () => {
   if (game?.mode !== 'puzzle' || game.result) return;
   token++;
@@ -686,6 +789,7 @@ $('btn-pz-solution').onclick = () => {
   const c = current();
   for (const u of game.solution.slice(game.moves.length)) game.moves.push(c.move(moveOf(u)).san);
   game.result = { winner: null, reason: 'Решение показано' };
+  if (game.kind) kindDone(false);
   hideError();
   persist();
   render();
@@ -1340,6 +1444,8 @@ function renderHome() {
       <button data-go="local"><b>Вдвоём</b><span>на одном телефоне</span></button>
       <button data-go="puzzle"><b>Задачи</b><span>рейтинг ${pz.rating}</span></button>
       <button data-go="openings"><b>Дебюты</b><span>дебюты и гамбиты, тренировка</span></button>
+      <button data-go="daily"><b>Задача дня</b><span>${load(K_DAILY, {}).day === dayUTC() ? 'решена сегодня' : 'одна на всех, таблица друзей'}</span></button>
+      <button data-go="mistakes"><b>Мои ошибки</b><span>позиции, где ты ошибся</span></button>
       <button data-go="mod"><b>Мод со скиллами</b><span>портал, связь, обмен, возрождение</span></button>
     </div>`;
 }
@@ -1349,6 +1455,8 @@ $('scr-home').onclick = (e) => {
   if (v === 'continue') return showTab('game');
   if (v === 'puzzle') return showTab('puzzle');
   if (v === 'openings') return showOpenings();
+  if (v === 'daily') return startDaily();
+  if (v === 'mistakes') return startMistake();
   if (v === 'mod') return showModMenu();
   settings.mode = v;
   saveSettings();

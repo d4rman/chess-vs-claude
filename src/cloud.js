@@ -125,6 +125,17 @@ export async function myGames() {
 }
 export async function statsOf(uid) { return ok(await sb.rpc('profile_stats', { uid })); }
 
+// ---------- задача дня ----------
+export async function saveDaily(day, solved, tries, secs) {
+  need();
+  const { error } = await sb.from('daily_results').insert({ day, solved, tries: Math.min(Math.max(tries, 1), 50), secs: Math.min(Math.max(secs, 0), 86400) });
+  if (error && error.code !== '23505') fail(error); // 23505: уже записано сегодня
+}
+export async function dailyResults(day) {
+  need();
+  return ok(await sb.from('daily_results').select('*').eq('day', day));
+}
+
 // ---------- люди и друзья ----------
 export async function search(q) {
   q = q.trim();
