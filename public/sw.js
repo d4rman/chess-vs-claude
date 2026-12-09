@@ -1,6 +1,6 @@
 // Кэш статики: при установке кладём оболочку и движок, остальное (хэшированные JS/CSS от Vite)
 // кэшируется при первой загрузке. Страница: сеть, кэш только офлайн. Остальное: из кэша, в фоне обновляем.
-const CACHE = 'chess-v36';
+const CACHE = 'chess-v37';
 const CORE = [
   './',
   './index.html',
@@ -31,7 +31,8 @@ self.addEventListener('fetch', (e) => {
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
     const key = req.mode === 'navigate' ? './index.html' : req;
-    const fresh = fetch(req).then((res) => {
+    // страницу сверяем с сервером: GitHub Pages разрешает кэш на 10 минут, и после деплоя открывалась старая версия
+    const fresh = fetch(req, req.mode === 'navigate' ? { cache: 'no-cache' } : undefined).then((res) => {
       if (res.ok && !res.redirected) cache.put(key, res.clone());
       return res;
     });
