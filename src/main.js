@@ -112,6 +112,9 @@ const cg = Chessground($('board'), {
 // Что показано на доске: партия из истории (review) или текущая; viewPly = номер полухода при просмотре
 let viewPly = null;
 let bestView = null; // номер полухода, вместо которого на доске показан лучший ход движка
+// «Проверить свой вариант» в разборе: свои ходы за обе стороны от позиции перед ходом ply, движок оценивает каждую позицию
+let sandbox = null; // {ply, moves: [san], info: {fen, cp (за белых), best (san) | null} | null}
+const sandboxChess = (g) => { const c = L.replay(g.moves.slice(0, sandbox.ply), g.fen); for (const m of sandbox.moves) c.move(m); return c; };
 let review = null;
 const shown = () => review || game;
 const shownPly = () => viewPly ?? shown().moves.length;
@@ -140,6 +143,11 @@ function render() {
     chess = L.replay(g.moves.slice(0, ply - 1), g.fen);
     last = chess.move(bestSan);
   }
+  if (sandbox) {
+    chess = sandboxChess(g);
+    const h = chess.history({ verbose: true });
+    last = h.length ? h.at(-1) : undefined;
+  }
   const live = !review && ply === g.moves.length;
   const local = g.mode === 'local' && !review;
   const side = local ? chess.turn() : g.player; // вдвоём: доска повёрнута к тому, чей ход
@@ -151,8 +159,8 @@ function render() {
     turnColor: L.colorName(chess.turn()),
     lastMove: last ? [last.from, last.to] : undefined,
     check: chess.inCheck(),
-    movable: { color: L.colorName(side), dests: myTurn ? L.destsOf(chess) : new Map() },
-    drawable: { autoShapes: bestSan ? [{ orig: last.to, customSvg: { html: boardBadge('best') } }] : shapes(g, ply, chess.fen(), live) },
+    movable: sandbox ? { color: 'both', dests: L.destsOf(chess) } : { color: L.colorName(side), dests: myTurn ? L.destsOf(chess) : new Map() },
+    drawable: { autoShapes: sandbox ? sandboxShapes(chess) : bestSan ? [{ orig: last.to, customSvg: { html: boardBadge('best') } }] : shapes(g, ply, chess.fen(), live) },
   });
   if (flip) cg.redrawAll(); // иначе после переворота стрелки рисуются со старыми координатами
 
@@ -290,6 +298,25 @@ function renderReview(g, ply) {
     card.innerHTML = `<div class="mc-line">${head}</div>${tail}`;
     const sb = $('btn-show-best');
     if (sb) sb.onclick = () => { bestView = bestView === ply ? null : ply; render(); };
+    if (review || g.result) {
+      card.insertAdjacentHTML('beforeend', '<button id="btn-sandbox" class="small">Проверить свой вариант</button>');
+      $('btn-sandbox').onclick = () => { sandbox = { ply: ply - 1, moves: [], info: null }; bestView = null; render(); sandboxEval(); };
+    }
+  }
+  if (sandbox) {
+    const no = (k) => Math.floor(k / 2) + 1;
+    const line = sandbox.moves.map((m, j) => {
+      const k = sandbox.ply + j;
+      return (k % 2 === 0 ? no(k) + '. ' : j === 0 ? no(k) + '... ' : '') + m;
+    }).join(' ');
+    const fen = sandboxChess(g).fen();
+    const inf = sandbox.info?.fen === fen ? sandbox.info : null;
+    card.innerHTML = `<div class="mc-line"><b>Свой вариант</b><span class="mc-eval">${inf ? L.evalText(inf.cp) : '…'}</span></div>
+      <div class="mc-why">${line || 'Ходи за обе стороны: свой ход, потом ответ соперника, которого ты опасался.'}</div>
+      <div class="mc-why">${!inf ? 'Движок считает…' : inf.best ? `Лучший ход здесь: <b>${inf.best}</b> (зелёная стрелка). Оценка за белых ${L.evalText(inf.cp)}.` : 'Партия окончена.'}</div>
+      <div class="row"><button id="sb-back" class="small"${sandbox.moves.length ? '' : ' disabled'}>Ход назад</button><button id="sb-exit" class="small">Выйти</button></div>`;
+    $('sb-back').onclick = () => { sandbox.moves.pop(); render(); sandboxEval(); };
+    $('sb-exit').onclick = () => { sandbox = null; render(); };
   }
 
   const me = g.player;
@@ -384,6 +411,7 @@ function goPly(p) {
   p = Math.max(0, Math.min(n, p));
   viewPly = p === n ? null : p;
   bestView = null;
+  sandbox = null;
   render();
   updateEval();
 }
@@ -424,7 +452,39 @@ async function updateEval() {
 }
 
 // ---------- ходы ----------
+function sandboxShapes(chess) {
+  const inf = sandbox.info;
+  if (!inf || inf.fen !== chess.fen() || !inf.uci) return [];
+  return [{ orig: inf.uci.slice(0, 2), dest: inf.uci.slice(2, 4), brush: 'green' }];
+}
+
+async function sandboxEval() {
+  const c = sandboxChess(shown());
+  const fen = c.fen();
+  let info;
+  if (c.isGameOver()) info = { fen, cp: c.isCheckmate() ? (c.turn() === 'w' ? -10000 : 10000) : 0, best: null };
+  else {
+    try {
+      const r = await engine.search(fen, { skill: 20, movetime: 800 });
+      const m = r.uci && new Chess(fen).move({ from: r.uci.slice(0, 2), to: r.uci.slice(2, 4), promotion: r.uci[4] });
+      info = { fen, cp: L.toWhiteCp(r.score, c.turn()), best: m ? m.san : null, uci: r.uci };
+    } catch (e) { return showError('Движок не ответил: ' + e.message); }
+  }
+  if (!sandbox || sandboxChess(shown()).fen() !== fen) return; // уже сходили дальше
+  sandbox.info = info;
+  render();
+}
+
 function onUserMove(orig, dest) {
+  if (sandbox) {
+    const c = sandboxChess(shown());
+    const cands = c.moves({ verbose: true }).filter((m) => m.from === orig && m.to === dest);
+    if (!cands.length) return render();
+    const go = (m) => { sandbox.moves.push(m.san); render(); sandboxEval(); };
+    if (cands[0].promotion) askPromotion(c.turn()).then((p) => (p ? go(cands.find((m) => m.promotion === p)) : render()));
+    else go(cands[0]);
+    return;
+  }
   const chess = current();
   const cands = chess.moves({ verbose: true }).filter((m) => m.from === orig && m.to === dest);
   if (!cands.length) return render();
