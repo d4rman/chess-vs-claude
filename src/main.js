@@ -4,7 +4,7 @@ import 'chessground/assets/chessground.cburnett.css';
 import './style.css';
 import { Chessground } from 'chessground';
 import { Chess } from 'chess.js';
-import { MODELS, DEFAULT_MODEL, CLAUDE_LEVELS, SF_LEVELS, BOTS, DEFAULT_BOT, BOARD_THEMES, PIECE_SETS, ENGINE_URL, EVAL_MOVETIME, ANALYSIS_MOVETIME } from './config.js';
+import { SF_LEVELS, BOTS, DEFAULT_BOT, BOARD_THEMES, PIECE_SETS, ENGINE_URL, EVAL_MOVETIME, ANALYSIS_MOVETIME } from './config.js';
 import { OPENINGS } from './openings.js';
 import * as Coach from './coach.js';
 import * as Clock from './clock.js';
@@ -15,7 +15,6 @@ import * as Aw from './awards.js';
 import * as Sync from './sync.js';
 import * as L from './logic.js';
 import * as R from './review.js';
-import { callClaude, ApiError } from './claude.js';
 import { Engine } from './engine.js';
 import { moveFeedback, unlockAudio } from './feedback.js';
 import * as P from './puzzles.js';
@@ -27,20 +26,22 @@ import * as A from './achievements.js';
 import { initMods, showModMenu } from './mod-ui.js';
 
 const $ = (id) => document.getElementById(id);
-const K = { key: 'chess.apiKey', settings: 'chess.settings', game: 'chess.game', history: 'chess.history', totals: 'chess.totals', puzzles: 'chess.puzzles', pzGame: 'chess.pzgame', ach: 'chess.ach', ranked: 'chess.ranked', streak: 'chess.streak', openings: 'chess.openings' };
+const K = { settings: 'chess.settings', game: 'chess.game', history: 'chess.history', puzzles: 'chess.puzzles', pzGame: 'chess.pzgame', ach: 'chess.ach', ranked: 'chess.ranked', streak: 'chess.streak', openings: 'chess.openings' };
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 
-let apiKey = localStorage.getItem(K.key) || '';
+// режим «Против Claude» и ключ API убраны: стираем ключ и счётчик токенов, оставшиеся с прошлых версий
+localStorage.removeItem('chess.apiKey');
+localStorage.removeItem('chess.totals');
 const settings = {
-  claudeComments: true, sfComments: false, commentModel: DEFAULT_MODEL, evalBar: true, sound: true,
-  chesscomUser: '', mode: 'stockfish', model: DEFAULT_MODEL, claudeLevel: 'normal', sfLevel: 'medium', elo: 1800, color: 'w',
+  evalBar: true, sound: true,
+  chesscomUser: '', mode: 'stockfish', sfLevel: 'medium', elo: 1800, color: 'w',
   bot: DEFAULT_BOT, kind: 'play', train: 'italian', botOpenings: [], time: 'none', localW: '', localB: '', character: 'normal', premoves: true,
   theme: { preset: 'green', light: '#ebecd0', dark: '#739552' },
   pieces: 'cburnett',
   ...load(K.settings, {}),
 };
-let totals = load(K.totals, { in: 0, out: 0, cost: 0 });
+if (settings.mode === 'claude') settings.mode = 'stockfish';
 let ranked = { ...Rk.newState(), ...load(K.ranked, {}) };
 let streak = { ...Aw.newStreak(), ...load(K.streak, {}) };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -73,6 +74,7 @@ function applyPieces() {
 }
 applyPieces();
 let game = load(K.game, null);
+if (game?.mode === 'claude' && !game.result) { game = null; localStorage.removeItem(K.game); } // недоигранная партия с Claude
 if (game?.mode === 'puzzle') { save(K.pzGame, game); game = null; localStorage.removeItem(K.game); } // до версии с вкладками
 let boardTab = 'game'; // что на доске: партия или задача, у каждой свой слот в localStorage
 const pz = { rating: 1500, solved: 0, failed: 0, streak: 0, seen: [], ...load(K.puzzles, {}) };
@@ -86,7 +88,7 @@ const persist = () => save(game?.mode === 'puzzle' ? K.pzGame : K.game, game);
 const saveSettings = () => save(K.settings, settings);
 const current = () => L.replay(game.moves, game.fen);
 const opponentLabel = (g) => g.mode === 'local' ? 'Партия вдвоём' : g.mode === 'claude'
-  ? `Claude ${MODELS[g.model].label}`
+  ? 'Claude' // старые партии из истории
   : g.ranked ? `${g.ranked.name} (${g.ranked.elo})`
   : g.twin ? `${g.twin.name} (${g.twin.elo})`
   : g.bot ? `${BOTS[g.bot].name} (${BOTS[g.bot].elo})`
@@ -174,14 +176,13 @@ function render() {
   const meName = local ? (side === 'w' ? 'Белые' : 'Чёрные') : review?.me || cloud.me?.username || 'Вы';
   $('me-name').textContent = meName;
   $('ava-me').textContent = meName[0].toUpperCase();
-  const t = review ? null : g.tokens;
-  $('cost').textContent = local ? localOp(g, side) : puzzle ? `Рейтинг ${pz.rating} · серия ${pz.streak}` : t && t.in + t.out ? `${t.in + t.out} ток · $${t.cost.toFixed(4)}` : '';
+  $('cost').textContent = local ? localOp(g, side) : puzzle ? `Рейтинг ${pz.rating} · серия ${pz.streak}` : '';
 
   const st = $('status');
   st.classList.toggle('thinking', busy && !review);
   const viewing = ply < g.moves.length ? `Просмотр: ход ${ply} из ${g.moves.length}. ` : '';
   if (review) st.textContent = viewing + resultTitle(g) + ': ' + g.result.reason;
-  else if (busy) st.textContent = viewing + (puzzle ? 'Ход соперника' : (g.mode === 'claude' ? 'Claude' : 'Stockfish') + ' думает');
+  else if (busy) st.textContent = viewing + (puzzle ? 'Ход соперника' : 'Stockfish думает');
   else if (g.result) st.textContent = puzzle ? g.result.reason : resultTitle(g) + ': ' + g.result.reason;
   else if (viewing) st.textContent = viewing + 'Нажми » чтобы вернуться';
   else if (puzzle) st.textContent = `Найдите лучший ход за ${g.player === 'w' ? 'белых' : 'чёрных'}`;
@@ -524,52 +525,18 @@ async function maybeAiTurn() {
   hideError();
   render();
   try {
-    const r = game.mode === 'claude' ? await claudeMove(chess, my)
-      : game.mode === 'puzzle' ? await puzzleReply(chess) : await engineMove(chess);
+    const r = game.mode === 'puzzle' ? await puzzleReply(chess) : await engineMove(chess);
     if (my !== token) return;
     busy = false;
     if (r.comment !== undefined) game.comment = r.comment ? { text: r.comment, random: !!r.random } : null;
     applyMove(r.san);
     if (!game.result && cg.state.premovable.current) cg.playPremove(); // ход, сделанный заранее
-    if (game.mode === 'stockfish' && !game.result) commentate(game.id);
   } catch (e) {
     if (my !== token) return;
     busy = false;
     showError(e.message || String(e), true);
     render();
   }
-}
-
-function addUsage(usage, model, gid) {
-  const u = L.costOf(usage, model);
-  totals = { in: totals.in + u.in, out: totals.out + u.out, cost: totals.cost + u.cost };
-  save(K.totals, totals);
-  if (game && game.id === gid) {
-    game.tokens = { in: game.tokens.in + u.in, out: game.tokens.out + u.out, cost: game.tokens.cost + u.cost };
-    persist();
-  }
-}
-
-async function claudeMove(chess, my) {
-  if (!apiKey) throw new ApiError('Нет API-ключа. Добавь его в настройках.');
-  const gid = game.id;
-  const legal = chess.moves({ verbose: true });
-  const comments = settings.claudeComments;
-  const { system, user } = L.buildClaudePrompt({ chess, aiColor: chess.turn(), level: game.level, comments });
-  const messages = [{ role: 'user', content: user }];
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const r = await callClaude({ apiKey, model: game.model, system, messages });
-    addUsage(r.usage, game.model, gid);
-    if (my !== token) return {};
-    const p = r.refusal ? { error: 'модель отказалась отвечать' } : L.parseClaudeMove(r.text, legal);
-    if (p.san) return { san: p.san, comment: comments ? p.comment : null };
-    console.warn('Claude ответил мусором:', r.text, p.error);
-    messages.push(
-      { role: 'assistant', content: r.text || '(пусто)' },
-      { role: 'user', content: `Ошибка: ${p.error}. Ответь только JSON, ход строго из списка: ${chess.moves().join(', ')}` },
-    );
-  }
-  return { san: randomMove(chess), comment: 'Claude затупил, ход случайный', random: true };
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -662,7 +629,7 @@ async function newPuzzle() {
     id: Date.now(), date: new Date().toISOString(), mode: 'puzzle', idx: i, fen, rating,
     solution: line.split(' '),
     player: fen.split(' ')[1] === 'w' ? 'b' : 'w', // первый ход в базе делает соперник
-    moves: [], comment: null, tokens: { in: 0, out: 0, cost: 0 }, result: null, failed: false,
+    moves: [], comment: null, result: null, failed: false,
   };
   token++;
   busy = false;
@@ -726,46 +693,6 @@ async function coachTip() {
   render();
 }
 
-async function commentate(gid) {
-  if (!settings.sfComments || !apiKey) return;
-  const chess = current();
-  const fens = [];
-  const c = new Chess();
-  for (const m of game.moves) { fens.push(c.fen()); c.move(m); }
-  const h = chess.history();
-  if (h.length < 2) return;
-  const sign = game.player === 'w' ? 1 : -1;
-  const fmt = (v) => (v == null ? 'неизвестно' : L.evalText(sign * v));
-  let now = null;
-  try { now = await evalWhite(chess.fen()); } catch { /* без оценки */ }
-  const before = evalCache.get(fens[fens.length - 1]); // до моего хода
-  const model = settings.commentModel;
-  try {
-    const r = await callClaude({
-      apiKey, model, maxTokens: MODELS[model].commentTokens,
-      system: 'Ты язвительный шахматный комментатор. Человек играет против Stockfish. Ответь ОДНОЙ короткой саркастичной фразой на русском (до 15 слов), без кавычек. Подъёбывай человека за зевки и слабые ходы, можно с лёгким матом. Хвали редко и неохотно.',
-      messages: [{
-        role: 'user',
-        content: [
-          `FEN: ${chess.fen()}`,
-          `Человек играет ${L.colorRu(game.player)}.`,
-          `Ход человека: ${h[h.length - 2]}`,
-          `Ответ Stockfish: ${h[h.length - 1]}`,
-          `Оценка Stockfish с точки зрения человека (в пешках): до его хода ${fmt(before)}, сейчас ${fmt(now)}.`,
-        ].join('\n'),
-      }],
-    });
-    addUsage(r.usage, model, gid);
-    if (game.id !== gid || !r.text.trim()) return;
-    game.comment = { text: r.text.trim().slice(0, 300) };
-  } catch (e) {
-    if (game.id !== gid) return;
-    game.comment = { text: 'Комментатор молчит: ' + e.message, random: true };
-  }
-  persist();
-  render();
-}
-
 // ---------- партия ----------
 function newGame() {
   cg.cancelPremove();
@@ -783,8 +710,6 @@ function newGame() {
     character: isRanked ? Object.keys(Ch.CHARACTERS)[Math.floor(Math.random() * 4)] : settings.mode === 'stockfish' ? settings.character : null,
     twin: isTwin ? { elo: twinLv.elo, name: `${cloud.me?.username || 'Ты'} · двойник` } : null,
     botCfg: isRanked ? Rk.botFor(oppElo) : isTwin ? Rk.botFor(twinLv.elo) : null,
-    model: settings.model,
-    level: settings.mode === 'claude' ? settings.claudeLevel : null,
     elo: null,
     bot: settings.mode === 'stockfish' ? settings.bot : null,
     training: settings.mode === 'stockfish' && settings.kind === 'train' ? settings.train : null,
@@ -794,7 +719,6 @@ function newGame() {
     player,
     moves: [],
     comment: null,
-    tokens: { in: 0, out: 0, cost: 0 },
     result: null,
   };
   token++;
@@ -862,10 +786,10 @@ function finish() {
     const hist = load(K.history, []);
     const entry = {
       id: game.id, date: game.date, mode: game.mode, opponent: opponentLabel(game),
-      group: game.ranked ? 'Рейтинговая' : game.twin ? 'Двойник' : game.mode === 'local' ? 'Вдвоём' : game.mode === 'claude' ? MODELS[game.model].label
+      group: game.ranked ? 'Рейтинговая' : game.twin ? 'Двойник' : game.mode === 'local' ? 'Вдвоём' 
         : game.bot ? `${BOTS[game.bot].name} ${BOTS[game.bot].elo}` : (game.level === 'elo' ? 'По Elo' : SF_LEVELS[game.level].label),
       training: game.training || null,
-      outcome: outcome(game), reason: game.result.reason, pgn: pgnOf(game), cost: game.tokens.cost,
+      outcome: outcome(game), reason: game.result.reason, pgn: pgnOf(game),
       player: game.player, moves: game.moves.slice(), analysis: game.analysis || null,
     };
     hist.unshift(entry);
@@ -1014,10 +938,6 @@ function fillSelect(sel, obj, value) {
 }
 
 function renderSettings() {
-  $('key-status').textContent = apiKey ? `Ключ сохранён: …${apiKey.slice(-4)}` : 'Ключа нет.';
-  $('set-key').value = '';
-  $('set-claude-comments').checked = settings.claudeComments;
-  $('set-sf-comments').checked = settings.sfComments;
   $('set-evalbar').checked = settings.evalBar;
   $('set-sound').checked = settings.sound;
   $('set-premoves').checked = settings.premoves;
@@ -1026,27 +946,9 @@ function renderSettings() {
   $('set-custom').hidden = settings.theme.preset !== 'custom';
   $('set-light').value = settings.theme.light;
   $('set-dark').value = settings.theme.dark;
-  fillSelect($('set-comment-model'), MODELS, settings.commentModel);
-  $('totals').textContent = `За всё время: ${totals.in} ток. вход, ${totals.out} ток. выход, ≈ $${totals.cost.toFixed(4)}`;
 }
 
 $('btn-settings').onclick = () => { renderSettings(); $('dlg-settings').showModal(); };
-$('btn-key-save').onclick = () => {
-  const v = $('set-key').value.trim();
-  if (!v) return;
-  apiKey = v;
-  localStorage.setItem(K.key, v);
-  renderSettings();
-};
-$('btn-key-del').onclick = () => {
-  if (!confirm('Удалить ключ с этого устройства?')) return;
-  apiKey = '';
-  localStorage.removeItem(K.key);
-  renderSettings();
-};
-$('set-claude-comments').onchange = (e) => { settings.claudeComments = e.target.checked; saveSettings(); };
-$('set-sf-comments').onchange = (e) => { settings.sfComments = e.target.checked; saveSettings(); };
-$('set-comment-model').onchange = (e) => { settings.commentModel = e.target.value; saveSettings(); };
 $('set-sound').onchange = (e) => { settings.sound = e.target.checked; saveSettings(); };
 $('set-evalbar').onchange = (e) => { settings.evalBar = e.target.checked; saveSettings(); render(); updateEval(); };
 $('btn-settings-close').onclick = () => $('dlg-settings').close();
@@ -1075,7 +977,6 @@ for (const k of ['light', 'dark']) {
 function renderNewGame() {
   for (const b of $('new-mode').children) b.classList.toggle('on', b.dataset.v === settings.mode);
   for (const b of $('new-color').children) b.classList.toggle('on', b.dataset.v === settings.color);
-  $('new-claude').hidden = settings.mode !== 'claude';
   $('new-color').hidden = ['puzzle', 'local', 'ranked'].includes(settings.mode);
   $('new-ranked').hidden = settings.mode !== 'ranked';
   $('new-twin').hidden = settings.mode !== 'twin';
@@ -1095,8 +996,6 @@ function renderNewGame() {
   $('new-pz').hidden = settings.mode !== 'puzzle';
   $('new-pz').textContent = `Задачи из базы Lichess, без ИИ. Ваш рейтинг: ${pz.rating}, решено ${pz.solved} из ${pz.solved + pz.failed}.`;
   $('new-sf').hidden = settings.mode !== 'stockfish';
-  $('new-nokey').hidden = !!apiKey;
-  $('btn-new-start').disabled = settings.mode === 'claude' && !apiKey;
   const train = settings.mode === 'stockfish' && settings.kind === 'train';
   for (const b of $('new-kind').children) b.classList.toggle('on', b.dataset.v === settings.kind);
   $('new-train-wrap').hidden = !train;
@@ -1111,8 +1010,6 @@ function renderNewGame() {
   $('btn-bot-openings').textContent = n ? `Дебюты бота: выбрано ${n}` : 'Дебюты бота: любые (выбрать)';
 }
 function openNewGame() {
-  fillSelect($('new-model'), MODELS, settings.model);
-  fillSelect($('new-claude-level'), CLAUDE_LEVELS, settings.claudeLevel);
   fillSelect($('new-character'), Ch.CHARACTERS, settings.character);
   $('new-train').innerHTML = ['w', 'b'].map((side) => `<optgroup label="${side === 'w' ? 'За белых' : 'За чёрных'}">${OPENINGS.filter((o) => o.side === side).map((o) => `<option value="${o.id}">${o.name}</option>`).join('')}</optgroup>`).join('');
   $('new-train').value = settings.train;
@@ -1127,8 +1024,6 @@ function openNewGame() {
 }
 $('new-mode').onclick = (e) => { const v = e.target.closest('[data-v]')?.dataset.v; if (v) { settings.mode = v; renderNewGame(); } };
 $('new-color').onclick = (e) => { const v = e.target.closest('[data-v]')?.dataset.v; if (v) { settings.color = v; renderNewGame(); } };
-$('new-model').onchange = (e) => { settings.model = e.target.value; };
-$('new-claude-level').onchange = (e) => { settings.claudeLevel = e.target.value; };
 $('new-kind').onclick = (e) => { const v = e.target.closest('[data-v]')?.dataset.v; if (v) { settings.kind = v; renderNewGame(); } };
 $('new-train').onchange = (e) => { settings.train = e.target.value; renderNewGame(); };
 $('new-local-w').onchange = (e) => { settings.localW = e.target.value; };
@@ -1210,7 +1105,7 @@ function renderHistory() {
     d.className = 'game-item';
     const res = { win: 'Победа', loss: 'Поражение', draw: 'Ничья' }[h.outcome];
     d.innerHTML = `<div>${new Date(h.date).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' })} · ${h.opponent}</div>
-      <div><b class="res-${h.outcome}">${res}</b> <span class="muted">(${h.reason}${h.cost ? `, $${h.cost.toFixed(4)}` : ''})</span></div>
+      <div><b class="res-${h.outcome}">${res}</b> <span class="muted">(${h.reason})</span></div>
       <div class="acc-line">${R.playedLine(h) ? 'Ты: ' + R.playedLine(h) : '<span class="muted">без разбора</span>'}</div>
       <div class="row"><button class="small">Открыть</button><button class="small">Скопировать PGN</button></div>`;
     const [openBtn, copyBtn] = d.querySelectorAll('button');
@@ -1392,10 +1287,9 @@ function renderHome() {
       <button data-go="stockfish"><b>С ботом</b><span>боты с характером, тренировка дебюта</span></button>
       <button data-go="twin"><b>Против себя</b><span>двойник из твоих партий</span></button>
       <button data-go="local"><b>Вдвоём</b><span>на одном телефоне</span></button>
-      <button data-go="claude"><b>Против Claude</b><span>нужен ключ API</span></button>
       <button data-go="puzzle"><b>Задачи</b><span>рейтинг ${pz.rating}</span></button>
       <button data-go="openings"><b>Дебюты</b><span>дебюты и гамбиты, тренировка</span></button>
-      <button data-go="mod" class="home-wide"><span class="grow"><b>Мод: шахматы со скиллами</b><span>портал, связь, обмен, возрождение · с ботом, вдвоём, с другом</span></span></button>
+      <button data-go="mod"><b>Мод со скиллами</b><span>портал, связь, обмен, возрождение</span></button>
     </div>`;
 }
 $('scr-home').onclick = (e) => {

@@ -1,6 +1,5 @@
 // Чистые функции без DOM: их гоняют тесты в test/logic.test.mjs
 import { Chess } from 'chess.js';
-import { MODELS, CLAUDE_LEVELS } from './config.js';
 
 export const colorName = (c) => (c === 'w' ? 'white' : 'black');
 export const colorRu = (c) => (c === 'w' ? 'белыми' : 'чёрными');
@@ -22,66 +21,6 @@ export function destsOf(chess) {
 }
 
 const norm = (s) => s.replace(/[+#?!=\s]/g, '').replace(/0/g, 'O');
-
-// Достаёт ход из ответа Claude. legal = chess.moves({verbose:true})
-export function parseClaudeMove(text, legal) {
-  if (!text || !text.trim()) return { error: 'пустой ответ' };
-  const m = text.match(/\{[\s\S]*\}/);
-  if (!m) return { error: 'ответ не JSON' };
-  let obj;
-  try {
-    obj = JSON.parse(m[0]);
-  } catch {
-    return { error: 'кривой JSON' };
-  }
-  const raw = typeof obj.move === 'string' ? obj.move.trim() : '';
-  if (!raw) return { error: 'нет поля "move"' };
-  const uci = raw.toLowerCase().replace(/[-x=\s]/g, '');
-  const hit =
-    legal.find((x) => norm(x.san) === norm(raw)) ||
-    legal.find((x) => x.from + x.to + (x.promotion || '') === uci);
-  if (!hit) return { error: `ход "${raw}" нелегален в этой позиции` };
-  const comment = typeof obj.comment === 'string' ? obj.comment.trim().slice(0, 300) : '';
-  return { san: hit.san, comment };
-}
-
-export function movesText(history) {
-  let out = '';
-  history.forEach((san, i) => {
-    if (i % 2 === 0) out += `${i / 2 + 1}. `;
-    out += san + ' ';
-  });
-  return out.trim() || '(партия только началась)';
-}
-
-export function buildClaudePrompt({ chess, aiColor, level, comments }) {
-  const format = comments
-    ? '{"move":"<ход в SAN из списка>","comment":"<фраза>"}'
-    : '{"move":"<ход в SAN из списка>"}';
-  const system = [
-    `Ты играешь в шахматы ${colorRu(aiColor)} против человека.`,
-    CLAUDE_LEVELS[level].prompt,
-    `Ответ строго один JSON-объект без markdown и пояснений: ${format}`,
-    'Ход обязан быть из списка легальных ходов, в нотации SAN как в списке.',
-    comments
-      ? 'comment: одна короткая (до 15 слов) саркастичная фраза на русском, подъёбывай соперника, можно с лёгким матом.'
-      : '',
-  ].filter(Boolean).join('\n');
-  const user = [
-    `FEN: ${chess.fen()}`,
-    `Ходы партии: ${movesText(chess.history())}`,
-    `Ты играешь: ${aiColor === 'w' ? 'белые' : 'чёрные'}, сейчас твой ход.`,
-    `Легальные ходы: ${chess.moves().join(', ')}`,
-  ].join('\n');
-  return { system, user };
-}
-
-export function costOf(usage, model) {
-  const p = MODELS[model];
-  const inTok = (usage.input_tokens || 0) + (usage.cache_creation_input_tokens || 0) + (usage.cache_read_input_tokens || 0);
-  const outTok = usage.output_tokens || 0;
-  return { in: inTok, out: outTok, cost: (inTok * p.priceIn + outTok * p.priceOut) / 1e6 };
-}
 
 export function gameResult(chess) {
   if (chess.isCheckmate()) return { winner: chess.turn() === 'w' ? 'b' : 'w', reason: 'Мат' };

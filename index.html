@@ -13,7 +13,7 @@
   <link rel="apple-touch-icon" href="/icons/icon-180.png">
   <link rel="icon" href="/icons/icon-180.png">
   <link rel="manifest" href="/manifest.json">
-  <title>Шахматы против Claude</title>
+  <title>Шахматы</title>
 </head>
 <body>
   <div id="app">
@@ -151,7 +151,7 @@
         <button id="btn-more-openings"><b>Дебюты</b><span class="muted">Дебюты и гамбиты за белых и чёрных: просмотр и тренировка</span></button>
         <button id="btn-more-import"><b>Разбор партии с chess.com</b><span class="muted">По нику или вставкой PGN, бесплатно</span></button>
         <button id="btn-history"><b>История партий</b><span class="muted">Все партии, PGN и разборы</span></button>
-        <button id="btn-settings"><b>Настройки</b><span class="muted">Ключ Claude, звук, шкала оценки</span></button>
+        <button id="btn-settings"><b>Настройки</b><span class="muted">Звук, шкала оценки, доска и фигуры</span></button>
       </div>
     </section>
 
@@ -166,21 +166,6 @@
 
   <dialog id="dlg-settings">
     <h2>Настройки</h2>
-    <label class="field">API-ключ Anthropic
-      <input id="set-key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-ant-...">
-    </label>
-    <p id="key-status" class="muted"></p>
-    <div class="row">
-      <button id="btn-key-save">Сохранить ключ</button>
-      <button id="btn-key-del" class="danger">Удалить ключ</button>
-    </div>
-    <p class="muted small-text">Ключ хранится только в этом браузере (localStorage) и уходит только на api.anthropic.com. Без ключа работает режим «Против Stockfish».</p>
-
-    <label class="check"><input id="set-claude-comments" type="checkbox"> Реплики Claude в режиме «Против Claude»</label>
-    <label class="check"><input id="set-sf-comments" type="checkbox"> Claude комментирует игру против Stockfish</label>
-    <label class="field">Модель комментатора
-      <select id="set-comment-model"></select>
-    </label>
     <label class="check"><input id="set-evalbar" type="checkbox"> Шкала оценки позиции</label>
     <label class="check"><input id="set-sound" type="checkbox"> Звук и вибрация</label>
     <label class="check"><input id="set-premoves" type="checkbox"> Премувы: ход заранее, пока соперник думает</label>
@@ -192,7 +177,6 @@
     <div class="theme-preview"></div>
     <label class="field">Фигуры <select id="set-pieces"></select></label>
 
-    <p id="totals" class="muted"></p>
     <div class="row"><button id="btn-settings-close" class="primary">Готово</button></div>
   </dialog>
 
@@ -200,18 +184,12 @@
     <h2>Новая партия</h2>
     <div class="modes" id="new-mode">
       <button data-v="stockfish"><b>Против Stockfish</b><span>Движок на телефоне, бесплатно</span></button>
-      <button data-v="claude"><b>Против Claude</b><span>ИИ с комментариями, нужен ключ</span></button>
       <button data-v="ranked"><b>Рейтинговая</b><span>Против ботов твоего уровня, рейтинг и дивизионы</span></button>
       <button data-v="twin"><b>Против себя</b><span>Двойник играет твоими ходами из твоих партий</span></button>
       <button data-v="local"><b>Вдвоём</b><span>На одном телефоне, ход по очереди</span></button>
       <button data-v="puzzle"><b>Задачи</b><span>База Lichess, рейтинг</span></button>
     </div>
     <p id="new-pz" class="muted" hidden></p>
-    <div id="new-claude">
-      <label class="field">Модель <select id="new-model"></select></label>
-      <label class="field">Уровень <select id="new-claude-level"></select></label>
-      <p id="new-nokey" class="warn" hidden>Нет API-ключа. Добавь его в настройках.</p>
-    </div>
     <div id="new-sf">
       <div class="seg" id="new-kind">
         <button data-v="play">Просто игра</button>
