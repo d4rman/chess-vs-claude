@@ -136,7 +136,8 @@ export function renderProfile() {
 
 function accountHtml() {
   if (!cloud.enabled) return '<div class="card muted small-text">Аккаунты и друзья заработают, когда подключим сервер.</div>';
-  if (cloud.me) return '<div class="card row" style="align-items:center;margin-top:12px"><span class="muted small-text">Партии сохраняются в аккаунт и видны друзьям.</span><button id="au-out" class="small" style="flex:none">Выйти</button></div>';
+  if (cloud.me) return '<div class="card row" style="align-items:center;margin-top:12px"><span class="muted small-text">Партии сохраняются в аккаунт и видны друзьям.</span><button id="au-out" class="small" style="flex:none">Выйти</button></div>'
+    + '<div class="card"><button id="au-restore" class="small" style="width:100%">Загрузить партии из аккаунта</button><p id="au-restore-msg" class="muted small-text" hidden></p></div>';
   return `<div class="card auth"><b>Аккаунт для друзей</b><p class="muted small-text">Войди, чтобы друзья видели твои партии и статистику.</p>
     <input id="au-email" type="email" placeholder="Почта" autocomplete="email" autocapitalize="off">
     <input id="au-pass" type="password" placeholder="Пароль, от 6 символов" autocomplete="current-password">
@@ -148,6 +149,23 @@ function accountHtml() {
 function wireAccount() {
   const out = $('au-out');
   if (out) out.onclick = async () => { try { await cloud.signOut(); } catch (e) { alert(e.message); } };
+  const rb = $('au-restore');
+  if (rb) rb.onclick = async () => {
+    const msg = $('au-restore-msg');
+    rb.disabled = true;
+    msg.hidden = false;
+    msg.textContent = 'Загружаю…';
+    try {
+      const before = D.history().length;
+      const r = await D.restoreGames();
+      const added = D.history().length - before;
+      if (added) return renderProfile();
+      msg.textContent = r.total ? `В аккаунте ${r.total} партий, все уже есть на телефоне.` : 'В аккаунте нет сохранённых партий.';
+    } catch (e) {
+      msg.textContent = 'Не получилось: ' + e.message;
+    }
+    rb.disabled = false;
+  };
   if (!$('au-in')) return;
   const run = async (fn) => {
     const msg = $('au-msg');

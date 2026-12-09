@@ -1249,6 +1249,14 @@ function switchBoard(t) {
 
 $('tabs').onclick = (e) => { const t = e.target.closest('[data-tab]')?.dataset.tab; if (t) showTab(t === 'game' ? 'home' : t); };
 
+// Партии из аккаунта, которых нет на телефоне; возвращает {total, merged}
+async function restoreGames() {
+  const remote = await cloud.myGames();
+  const merged = Sync.mergeHistory(load(K.history, []), remote);
+  if (merged) { save(K.history, merged); twinCache = null; }
+  return { total: remote.length, merged };
+}
+
 // Неотправленные партии уходят в аккаунт; synced ставится только после ответа сервера
 async function syncHistory() {
   if (!cloud.me) return;
@@ -1260,10 +1268,8 @@ async function syncHistory() {
       save(K.history, hist);
     }
     // обратно: партии из аккаунта, которых нет на телефоне (после удаления приложения с экрана)
-    const merged = Sync.mergeHistory(load(K.history, []), await cloud.myGames());
+    const { merged } = await restoreGames();
     if (merged) {
-      save(K.history, merged);
-      twinCache = null;
       if (!$('scr-profile').hidden) renderProfile();
       if (!$('scr-home').hidden) renderHome();
     }
@@ -1419,6 +1425,7 @@ function syncAch(hist) {
 syncAch(load(K.history, []));
 
 initSocial({
+  restoreGames,
   rankedCard,
   awards: awardsNow,
   streak: () => Aw.liveStreak(streak),
