@@ -31,6 +31,12 @@ async function loadMe(session) {
     : null;
 }
 
+// Свежий профиль с сервера (app_data могли поменять с другого устройства)
+export async function refreshMe() {
+  if (!me) return;
+  me = ok(await sb.from('profiles').select('*').eq('id', me.id).maybeSingle()) || me;
+}
+
 // onChange вызывается при входе, выходе и на старте
 export function init(onChange) {
   if (!enabled) return;
@@ -62,17 +68,18 @@ export async function signOut() { ok(await sb.auth.signOut()); }
 const row = (h) => ({
   user_id: me.id, id: String(h.id), played_at: h.date, mode: h.mode, opponent: h.opponent, grp: h.group,
   outcome: h.outcome, reason: h.reason, player: h.player, moves: h.moves, analysis: h.analysis || null, opening: h.opening || null,
+  training: h.training || null,
 });
 // запись сервера -> формат локальной истории
 export const fromRow = (r) => ({
   id: r.id, date: r.played_at, mode: r.mode, opponent: r.opponent, group: r.grp, outcome: r.outcome,
-  reason: r.reason, player: r.player, moves: r.moves, analysis: r.analysis, opening: r.opening, pgn: '',
+  reason: r.reason, player: r.player, moves: r.moves, analysis: r.analysis, opening: r.opening, training: r.training || null, pgn: '',
 });
 
 // Загружает партии с флагом !synced; возвращает число загруженных
 export async function uploadGames(list) {
   need();
-  const todo = list.filter((h) => !h.synced && h.mode !== 'local' && h.moves?.length && h.player); // в схеме только claude/stockfish/import
+  const todo = list.filter((h) => !h.synced && h.moves?.length && h.player); // режим local требует supabase/v2.sql
   for (let i = 0; i < todo.length; i += 50) {
     ok(await sb.from('games').upsert(todo.slice(i, i + 50).map(row), { onConflict: 'user_id,id' }));
   }

@@ -451,3 +451,12 @@ test('синхронизация: история из аккаунта допо�
   assert.equal(m[0].synced, true);
   assert.equal(Sy.mergeHistory(local, [{ id: '3', date: '2026-12-03T10:00:00Z' }]), null);
 });
+
+test('синхронизация: настройки берутся более поздние', async () => {
+  const Sy = await import('../src/sync.js');
+  const a = { pieces: 'merida', savedAt: 5 };
+  const b = { pieces: 'alpha', savedAt: 9 };
+  assert.equal(Sy.mergeAll({ settings: a }, { settings: b }).settings, b);
+  assert.equal(Sy.mergeAll({ settings: b }, { settings: a }).settings, b);
+  assert.equal(Sy.mergeAll({ settings: a }, {}).settings, a);
+});

@@ -37,8 +37,12 @@ export function mergeHistory(local, remote) {
   return [...local, ...add].sort((a, b) => new Date(b.date) - new Date(a.date));
 }
 
+// настройки: побеждает более позднее изменение
+export const mergeSettings = (a, b) => ((b?.savedAt || 0) > (a?.savedAt || 0) ? b : a);
+
 export function mergeAll(local, remote = {}) {
   return {
+    settings: mergeSettings(local.settings, remote.settings),
     ranked: mergeRanked(local.ranked, remote.ranked),
     openings: mergeOpenings(local.openings, remote.openings),
     ach: mergeAch(local.ach, remote.ach),

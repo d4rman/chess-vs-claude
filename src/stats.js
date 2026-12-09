@@ -17,6 +17,7 @@ export function summarize(rows) {
   let imported = 0;
   const groups = new Map();
   for (const r of rows) {
+    if (r.mode === 'local') continue; // партии вдвоём не против ботов
     const n = Number(r.n);
     if (r.mode === 'import') imported += n;
     else { bots.total += n; bots[r.outcome] += n; }

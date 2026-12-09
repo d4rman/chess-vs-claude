@@ -85,7 +85,7 @@ const evalCache = new Map(); // fen -> оценка за белых
 const engine = new Engine(ENGINE_URL);
 
 const persist = () => save(game?.mode === 'puzzle' ? K.pzGame : K.game, game);
-const saveSettings = () => save(K.settings, settings);
+const saveSettings = () => { settings.savedAt = Date.now(); save(K.settings, settings); queueMicrotask(pushSync); };
 const current = () => L.replay(game.moves, game.fen);
 const opponentLabel = (g) => g.mode === 'local' ? 'Партия вдвоём' : g.mode === 'claude'
   ? 'Claude' // старые партии из истории
@@ -1261,7 +1261,9 @@ async function restoreGames() {
 async function syncHistory() {
   if (!cloud.me) return;
   try {
-    const done = new Set((await cloud.uploadGames(load(K.history, []))).map((h) => h.id));
+    let up = [];
+    try { up = await cloud.uploadGames(load(K.history, [])); } catch (e) { console.warn('Выгрузка партий:', e.message); }
+    const done = new Set(up.map((h) => h.id));
     if (done.size) {
       const hist = load(K.history, []);
       for (const h of hist) if (done.has(h.id)) h.synced = true; // shortcut: правка разбора во время загрузки потеряет флаг, редкость
@@ -1321,7 +1323,7 @@ $('scr-home').onclick = (e) => {
 };
 
 // ---------- прогресс в аккаунте ----------
-const syncData = () => ({ ranked, openings: load(K.openings, {}), ach: { ...achStore }, streak });
+const syncData = () => ({ ranked, openings: load(K.openings, {}), ach: { ...achStore }, streak, settings });
 let syncTimer = 0;
 function pushSync() {
   if (!cloud.me) return;
@@ -1339,6 +1341,13 @@ function pullSync() {
   save(K.ach, achStore);
   streak = { ...Aw.newStreak(), ...m.streak };
   save(K.streak, streak);
+  if (m.settings && m.settings !== settings) { // с другого устройства
+    Object.assign(settings, m.settings);
+    save(K.settings, settings);
+    applyTheme();
+    applyPieces();
+    cg.set({ premovable: { enabled: settings.premoves } });
+  }
   if (JSON.stringify(m) !== JSON.stringify(remote)) pushSync();
 }
 
@@ -1451,6 +1460,14 @@ cloud.init(() => {
   if (!$('scr-friends').hidden) renderFriends();
   if (!$('scr-home').hidden) renderHome();
   if (game) render();
+});
+
+// вернулся в приложение: подтягиваем то, что сделано на другом устройстве (не чаще раза в минуту)
+let lastPull = 0;
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden || !cloud.me || Date.now() - lastPull < 60000) return;
+  lastPull = Date.now();
+  try { await cloud.refreshMe(); pullSync(); await syncHistory(); } catch { /* сеть */ }
 });
 
 showTab('home');
