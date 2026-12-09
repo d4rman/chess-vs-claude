@@ -1254,10 +1254,19 @@ async function syncHistory() {
   if (!cloud.me) return;
   try {
     const done = new Set((await cloud.uploadGames(load(K.history, []))).map((h) => h.id));
-    if (!done.size) return;
-    const hist = load(K.history, []);
-    for (const h of hist) if (done.has(h.id)) h.synced = true; // shortcut: правка разбора во время загрузки потеряет флаг, редкость
-    save(K.history, hist);
+    if (done.size) {
+      const hist = load(K.history, []);
+      for (const h of hist) if (done.has(h.id)) h.synced = true; // shortcut: правка разбора во время загрузки потеряет флаг, редкость
+      save(K.history, hist);
+    }
+    // обратно: партии из аккаунта, которых нет на телефоне (после удаления приложения с экрана)
+    const merged = Sync.mergeHistory(load(K.history, []), await cloud.myGames());
+    if (merged) {
+      save(K.history, merged);
+      twinCache = null;
+      if (!$('scr-profile').hidden) renderProfile();
+      if (!$('scr-home').hidden) renderHome();
+    }
   } catch (e) {
     console.warn('Синхронизация не удалась:', e.message);
   }

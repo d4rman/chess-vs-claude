@@ -106,6 +106,16 @@ export async function worldPlace(rating) {
 export async function gamesOf(uid, limit = 50) {
   return ok(await sb.from('games').select('*').eq('user_id', uid).order('played_at', { ascending: false }).limit(limit)).map(fromRow);
 }
+// Все свои партии с сервера, постранично (Supabase отдаёт не больше 1000 строк за запрос)
+export async function myGames() {
+  need();
+  const out = [];
+  for (let i = 0; ; i += 1000) {
+    const rows = ok(await sb.from('games').select('*').eq('user_id', me.id).order('played_at', { ascending: false }).range(i, i + 999));
+    out.push(...rows.map(fromRow));
+    if (rows.length < 1000) return out;
+  }
+}
 export async function statsOf(uid) { return ok(await sb.rpc('profile_stats', { uid })); }
 
 // ---------- люди и друзья ----------

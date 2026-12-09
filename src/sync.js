@@ -28,6 +28,15 @@ export function mergeStreak(a, b) {
   return { ...later, best: Math.max(a.best || 0, b.best || 0, later.current) };
 }
 
+// История партий: добавляем с сервера то, чего нет на телефоне (после переустановки телефон пустой).
+// Локальная запись важнее: в ней есть PGN. Возвращает null, если добавлять нечего.
+export function mergeHistory(local, remote) {
+  const have = new Set(local.map((h) => String(h.id)));
+  const add = remote.filter((r) => !have.has(String(r.id))).map((r) => ({ ...r, synced: true }));
+  if (!add.length) return null;
+  return [...local, ...add].sort((a, b) => new Date(b.date) - new Date(a.date));
+}
+
 export function mergeAll(local, remote = {}) {
   return {
     ranked: mergeRanked(local.ranked, remote.ranked),

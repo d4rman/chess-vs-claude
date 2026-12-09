@@ -440,3 +440,14 @@ test('разбор: пояснение любого хода', () => {
   assert.match(bl[0], /^Зевок/);
   assert.match(bl[1], /мат в 1/);
 });
+
+test('синхронизация: история из аккаунта дополняет телефон', async () => {
+  const Sy = await import('../src/sync.js');
+  const local = [{ id: 3, date: '2026-12-03T10:00:00Z', pgn: 'x' }];
+  const remote = [{ id: '3', date: '2026-12-03T10:00:00Z', pgn: '' }, { id: '1', date: '2026-12-01T10:00:00Z' }, { id: '5', date: '2026-12-05T10:00:00Z' }];
+  const m = Sy.mergeHistory(local, remote);
+  assert.deepEqual(m.map((h) => String(h.id)), ['5', '3', '1']);
+  assert.equal(m[1].pgn, 'x'); // локальная запись не перезаписана
+  assert.equal(m[0].synced, true);
+  assert.equal(Sy.mergeHistory(local, [{ id: '3', date: '2026-12-03T10:00:00Z' }]), null);
+});
