@@ -9,7 +9,10 @@ const cors = {
 };
 const reply = (status: number, data: unknown) => new Response(JSON.stringify(data), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
 
-const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
+// новый секретный ключ (SUPABASE_SECRET_KEYS), если нет, старый service_role
+const secret = (() => { try { return JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') || '{}').default; } catch { return null; } })()
+  || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+const admin = createClient(Deno.env.get('SUPABASE_URL')!, secret, { auth: { persistSession: false } });
 const privateJWK = JSON.parse(Deno.env.get('VAPID_PRIVATE_KEY') || 'null');
 const APP = 'https://d4rman.github.io/chess-vs-claude/';
 
