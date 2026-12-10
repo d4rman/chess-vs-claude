@@ -125,6 +125,17 @@ export async function myGames() {
 }
 export async function statsOf(uid) { return ok(await sb.rpc('profile_stats', { uid })); }
 
+// ---------- push: supabase/v3.sql и функция supabase/functions/notify ----------
+export async function savePushSub(sub) {
+  need();
+  ok(await sb.from('push_subs').upsert({ endpoint: sub.endpoint, user_id: me.id, sub }));
+}
+// Сказать второму игроку, что в партии что-то произошло; без функции на сервере молча ничего
+export function notify(gameId, reason = 'move') {
+  if (!me) return;
+  sb.functions.invoke('notify', { body: { game_id: gameId, reason } }).catch(() => {});
+}
+
 // ---------- задача дня ----------
 export async function saveDaily(day, solved, tries, secs) {
   need();

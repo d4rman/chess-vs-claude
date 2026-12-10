@@ -1,6 +1,6 @@
 // Кэш статики: при установке кладём оболочку и движок, остальное (хэшированные JS/CSS от Vite)
 // кэшируется при первой загрузке. Страница: сеть, кэш только офлайн. Остальное: из кэша, в фоне обновляем.
-const CACHE = 'chess-v39';
+const CACHE = 'chess-v40';
 const CORE = [
   './',
   './index.html',
@@ -46,5 +46,20 @@ self.addEventListener('fetch', (e) => {
       return cached;
     }
     return fresh;
+  })());
+});
+
+// Push от функции notify: показать уведомление, по нажатию открыть приложение
+self.addEventListener('push', (e) => {
+  let d = {};
+  try { d = e.data.json(); } catch { d = { title: 'Шахматы', body: e.data?.text() || '' }; }
+  e.waitUntil(self.registration.showNotification(d.title || 'Шахматы', { body: d.body, tag: d.tag, icon: './icons/icon-180.png', badge: './icons/icon-180.png', data: { url: d.url || './' } }));
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  e.waitUntil((async () => {
+    const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    if (all.length) return all[0].focus();
+    return self.clients.openWindow(self.registration.scope);
   })());
 });

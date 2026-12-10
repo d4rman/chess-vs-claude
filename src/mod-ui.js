@@ -5,6 +5,7 @@ import { BOTS, DEFAULT_BOT } from './config.js';
 import * as M from './mods.js';
 import { botAction, applyAction } from './mods-bot.js';
 import * as cloud from './cloud.js';
+import { enablePush } from './push.js';
 
 const $ = (id) => document.getElementById(id);
 const KEY = 'chess.mod';
@@ -60,7 +61,7 @@ export async function showModMenu() {
     <div class="card"><b>С другом по сети</b><div id="mod-net" class="muted small-text">${cloud.me ? 'Загружаю…' : 'Войди в аккаунт во вкладке «Друзья».'}</div></div>`;
   $('mod-menu-back').onclick = () => D.showTab('home');
   $('mod-color').onclick = (e) => { const b = e.target.closest('[data-v]'); if (b) for (const x of $('mod-color').children) x.classList.toggle('on', x === b); };
-  if (cloud.me) renderNet();
+  if (cloud.me) { renderNet(); enablePush(); }
 }
 
 async function renderNet() {
@@ -103,7 +104,7 @@ async function onMenuClick(e) {
     }
     if (act === 'local') { game = { mode: 'local', st: M.newModGame(), player: 'w' }; persist(); return openBoard(); }
     b.disabled = true;
-    if (act === 'invite') { await cloud.modInvite(id, Math.random() < 0.5 ? 'w' : 'b', M.newModGame()); return renderNet(); }
+    if (act === 'invite') { cloud.notify((await cloud.modInvite(id, Math.random() < 0.5 ? 'w' : 'b', M.newModGame())).id, 'invite'); return renderNet(); }
     if (act === 'decline') { await cloud.modRespond(id, false); return renderNet(); }
     if (act === 'accept') { await cloud.modRespond(id, true); return openNet(id); }
     if (act === 'open') return openNet(id);
@@ -344,6 +345,7 @@ async function pushNet(prev) {
     const row = await cloud.modSave(g.net.id, g.net.version, g.st);
     g.net.version = row.version;
     g.net.status = row.status;
+    cloud.notify(g.net.id);
   } catch (e) {
     // соперник успел раньше или нет связи: откатываемся к серверу
     g.st = prev;

@@ -66,3 +66,6 @@ export const PIECE_SETS = {
   fantasy: { label: 'Fantasy' },
   pixel: { label: 'Пиксели' },
 };
+
+// Публичный ключ VAPID для push. Парный секретный ключ лежит только в секретах Supabase (VAPID_PRIVATE_KEY).
+export const VAPID_PUBLIC = 'BA5_apY-REH82GKV8jLWMR1-NigXogeUe34LeRx-5F_x5wf-Jq-40c8OQNI3qQvod_BFJm5wH-pznS1jIAglFyE';

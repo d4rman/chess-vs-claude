@@ -5,6 +5,7 @@ import { Chess } from 'chess.js';
 import { BOTS, DEFAULT_BOT } from './config.js';
 import * as cloud from './cloud.js';
 import * as C from './coop-logic.js';
+import { enablePush } from './push.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -45,7 +46,7 @@ export async function showCoopMenu() {
   $('coop-color').onclick = (e) => { const b = e.target.closest('[data-v]'); if (b) for (const x of $('coop-color').children) x.classList.toggle('on', x === b); };
   $('scr-coopmenu').onclick = onMenuClick;
   if (!cloud.me) return;
-  if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission().catch(() => {});
+  enablePush();
   const box = $('coop-net');
   try {
     const [friends, games] = await Promise.all([cloud.friends(), cloud.modGames().then(coopOnly)]);
@@ -76,7 +77,7 @@ async function onMenuClick(e) {
   try {
     if (act === 'invite') {
       const side = [...$('coop-color').children].find((x) => x.classList.contains('on'))?.dataset.v || 'w';
-      await cloud.modInvite(id, 'w', C.newCoop($('coop-bot').value, side));
+      cloud.notify((await cloud.modInvite(id, 'w', C.newCoop($('coop-bot').value, side))).id, 'invite');
       return showCoopMenu();
     }
     if (act === 'decline') { await cloud.modRespond(id, false); return showCoopMenu(); }
@@ -174,11 +175,11 @@ function sendChat() {
   const t = $('coop-msg').value.trim().slice(0, 300);
   if (!t || !cur) return;
   $('coop-msg').value = '';
-  mutate((s) => C.chat(s, cloud.me.id, t));
+  mutate((s) => C.chat(s, cloud.me.id, t), 'chat');
 }
 
 // Изменение через свежую версию с сервера: двое могут писать одновременно
-async function mutate(fn) {
+async function mutate(fn, reason = 'move') {
   const c = cur;
   for (let i = 0; i < 4 && c === cur; i++) {
     try {
@@ -186,6 +187,7 @@ async function mutate(fn) {
       const next = fn(row.state);
       if (!next) { apply(row); return; }
       apply(await cloud.modSave(c.id, row.version, next));
+      cloud.notify(c.id, reason);
       maybeBot();
       return;
     } catch (e) {
