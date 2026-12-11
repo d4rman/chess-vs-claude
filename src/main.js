@@ -27,7 +27,7 @@ import { initMods, showModMenu } from './mod-ui.js';
 import { initCoop, showCoopMenu } from './coop.js';
 
 const $ = (id) => document.getElementById(id);
-const K = { settings: 'chess.settings', game: 'chess.game', history: 'chess.history', puzzles: 'chess.puzzles', pzGame: 'chess.pzgame', ach: 'chess.ach', ranked: 'chess.ranked', streak: 'chess.streak', openings: 'chess.openings' };
+const K = { settings: 'chess.settings', game: 'chess.game', history: 'chess.history', puzzles: 'chess.puzzles', pzGame: 'chess.pzgame', ach: 'chess.ach', ranked: 'chess.ranked', streak: 'chess.streak', openings: 'chess.openings', equal: 'chess.equal' };
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 
@@ -44,6 +44,7 @@ const settings = {
 };
 if (settings.mode === 'claude') settings.mode = 'stockfish';
 let ranked = { ...Rk.newState(), ...load(K.ranked, {}) };
+let equal = load(K.equal, null) || Rk.newEqual(ranked.rating);
 let streak = { ...Aw.newStreak(), ...load(K.streak, {}) };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
@@ -174,7 +175,7 @@ function render() {
   $('sub-top').textContent = review ? review.sub
     : puzzle ? (g.result ? '' : `Найдите ход за ${g.player === 'w' ? 'белых' : 'чёрных'}`)
     : local ? localOp(g, side === 'w' ? 'b' : 'w')
-    : `Вы играете ${L.colorRu(g.player)}${g.ranked ? (g.ranked.placement ? ' · калибровка' : ' · рейтинговая') : g.twin ? ' · против себя' : ''}${g.character && g.character !== 'normal' ? ' · ' + Ch.CHARACTERS[g.character].label.toLowerCase() : ''}${g.training ? ` · тренировка: ${openingOf(g.training)?.name}` : ''}`;
+    : `Вы играете ${L.colorRu(g.player)}${g.ranked ? (g.ranked.equal ? ' · ровня' : g.ranked.placement ? ' · калибровка' : ' · рейтинговая') : g.twin ? ' · против себя' : ''}${g.character && g.character !== 'normal' ? ' · ' + Ch.CHARACTERS[g.character].label.toLowerCase() : ''}${g.training ? ` · тренировка: ${openingOf(g.training)?.name}` : ''}`;
   $('ava-top').textContent = review ? (review.opp[0] || '?').toUpperCase() : local ? (side === 'w' ? 'Ч' : 'Б') : g.ranked ? g.ranked.name[0] : g.twin ? 'Я' : g.bot ? BOTS[g.bot].name[0] : { claude: 'C', stockfish: '♞', puzzle: '♔' }[g.mode];
   const meName = local ? (side === 'w' ? 'Белые' : 'Чёрные') : review?.me || cloud.me?.username || 'Вы';
   $('me-name').textContent = meName;
@@ -846,18 +847,19 @@ async function coachTip() {
 // ---------- партия ----------
 function newGame() {
   cg.cancelPremove();
-  const isRanked = settings.mode === 'ranked';
+  const isEqual = settings.mode === 'equal';
+  const isRanked = settings.mode === 'ranked' || isEqual;
   const isTwin = settings.mode === 'twin';
   const twinLv = isTwin ? Twin.twinElo(load(K.history, []), ranked.rating) : null;
-  const oppElo = isRanked ? Rk.nextOpponent(ranked) : null;
+  const oppElo = isEqual ? equal.rating : isRanked ? Rk.nextOpponent(ranked) : null;
   const trainOp = settings.mode === 'stockfish' && settings.kind === 'train' ? openingOf(settings.train) : null;
   const player = settings.mode === 'local' ? 'w' : isRanked ? (Math.random() < 0.5 ? 'w' : 'b') : trainOp ? trainOp.side : settings.color === 'r' ? (Math.random() < 0.5 ? 'w' : 'b') : settings.color;
   game = {
     id: Date.now(),
     date: new Date().toISOString(),
     mode: isRanked || isTwin ? 'stockfish' : settings.mode,
-    ranked: isRanked ? { elo: oppElo, name: Rk.randomName(), placement: ranked.rating == null } : null,
-    character: isRanked ? Object.keys(Ch.CHARACTERS)[Math.floor(Math.random() * 4)] : settings.mode === 'stockfish' ? settings.character : null,
+    ranked: isEqual ? { elo: oppElo, name: 'Ровня', placement: false, equal: true } : isRanked ? { elo: oppElo, name: Rk.randomName(), placement: ranked.rating == null } : null,
+    character: isEqual ? null : isRanked ? Object.keys(Ch.CHARACTERS)[Math.floor(Math.random() * 4)] : settings.mode === 'stockfish' ? settings.character : null,
     twin: isTwin ? { elo: twinLv.elo, name: `${cloud.me?.username || 'Ты'} · двойник` } : null,
     botCfg: isRanked ? Rk.botFor(oppElo) : isTwin ? Rk.botFor(twinLv.elo) : null,
     elo: null,
@@ -865,7 +867,7 @@ function newGame() {
     training: settings.mode === 'stockfish' && settings.kind === 'train' ? settings.train : null,
     botOpenings: settings.mode === 'stockfish' ? settings.botOpenings.slice() : [],
     local: settings.mode === 'local' ? { w: settings.localW || null, b: settings.localB || null } : null,
-    clock: ['stockfish', 'local', 'ranked', 'twin'].includes(settings.mode) ? Clock.makeClock(settings.time) : null,
+    clock: ['stockfish', 'local', 'ranked', 'twin', 'equal'].includes(settings.mode) ? Clock.makeClock(settings.time) : null,
     player,
     moves: [],
     comment: null,
@@ -936,14 +938,20 @@ function finish() {
     const hist = load(K.history, []);
     const entry = {
       id: game.id, date: game.date, mode: game.mode, opponent: opponentLabel(game),
-      group: game.ranked ? 'Рейтинговая' : game.twin ? 'Двойник' : game.mode === 'local' ? 'Вдвоём' 
+      group: game.ranked?.equal ? 'Ровня' : game.ranked ? 'Рейтинговая' : game.twin ? 'Двойник' : game.mode === 'local' ? 'Вдвоём' 
         : game.bot ? `${BOTS[game.bot].name} ${BOTS[game.bot].elo}` : (game.level === 'elo' ? 'По Elo' : SF_LEVELS[game.level].label),
       training: game.training || null,
       outcome: outcome(game), reason: game.result.reason, pgn: pgnOf(game),
       player: game.player, moves: game.moves.slice(), analysis: game.analysis || null,
     };
     hist.unshift(entry);
-    if (game.ranked) {
+    if (game.ranked?.equal) {
+      const before = equal.rating;
+      equal = Rk.applyEqual(equal, { win: 1, draw: 0.5, loss: 0 }[outcome(game)]);
+      save(K.equal, equal);
+      pushSync();
+      game.rankedResult = { equal: true, before, after: equal.rating };
+    } else if (game.ranked) {
       ranked = Rk.applyResult(ranked, game.ranked.elo, { win: 1, draw: 0.5, loss: 0 }[outcome(game)]);
       save(K.ranked, ranked);
       cloud.saveRanked(ranked.rating).catch(() => {});
@@ -1127,8 +1135,8 @@ for (const k of ['light', 'dark']) {
 function renderNewGame() {
   for (const b of $('new-mode').children) b.classList.toggle('on', b.dataset.v === settings.mode);
   for (const b of $('new-color').children) b.classList.toggle('on', b.dataset.v === settings.color);
-  $('new-color').hidden = ['puzzle', 'local', 'ranked'].includes(settings.mode);
-  $('new-ranked').hidden = settings.mode !== 'ranked';
+  $('new-color').hidden = ['puzzle', 'local', 'ranked', 'equal'].includes(settings.mode);
+  $('new-ranked').hidden = !['ranked', 'equal'].includes(settings.mode);
   $('new-twin').hidden = settings.mode !== 'twin';
   if (settings.mode === 'twin') {
     const tb = twinBook();
@@ -1138,11 +1146,13 @@ function renderNewGame() {
       : 'Пока нет твоих партий: двойник будет играть только движком. Сыграй партии или импортируй их с chess.com.')
       + ` Дальше играет движок на твоём уровне: ≈ ${lv.elo} Elo (${lv.from}).`;
   }
-  $('new-ranked').textContent = ranked.rating == null
+  $('new-ranked').textContent = settings.mode === 'equal'
+    ? `Твой рейтинг в «Ровне» ${equal.rating}. Бот играет ровно на ${equal.rating}: выиграл, и он станет сильнее, проиграл, слабее. Цвет случайный, без подсказок и отмены ходов.`
+    : ranked.rating == null
     ? `Калибровка: сыграно ${ranked.placed} из ${Rk.PLACEMENT}. Первые ${Rk.PLACEMENT} партий определяют твой рейтинг, соперник подбирается по результатам. Цвет случайный, без подсказок и отмены ходов.`
     : `Твой рейтинг ${ranked.rating}, ${Rk.divisionOf(ranked.rating).label}. Соперник примерно твоего уровня. Характер бота и цвет случайные, без подсказок и отмены ходов. Если бросить партию, засчитается поражение.`;
   $('new-local').hidden = settings.mode !== 'local';
-  $('new-time-wrap').hidden = !['stockfish', 'local', 'ranked', 'twin'].includes(settings.mode);
+  $('new-time-wrap').hidden = !['stockfish', 'local', 'ranked', 'twin', 'equal'].includes(settings.mode);
   $('new-pz').hidden = settings.mode !== 'puzzle';
   $('new-pz').textContent = `Задачи из базы Lichess, без ИИ. Ваш рейтинг: ${pz.rating}, решено ${pz.solved} из ${pz.solved + pz.failed}.`;
   $('new-sf').hidden = settings.mode !== 'stockfish';
@@ -1452,6 +1462,7 @@ function renderHome() {
     <div class="home-grid">
       <button data-go="ranked" class="home-wide"><span class="div-badge" style="--c:${d ? d.color : '#666'}">${d ? d.name[0] : '?'}</span>
         <span class="grow"><b>Рейтинговая</b><span>${d ? `${d.label} · ${ranked.rating}` : `калибровка ${ranked.placed} из ${Rk.PLACEMENT}`}</span></span></button>
+      <button data-go="equal"><b>Ровня</b><span>бот на твоём уровне · ${equal.rating}</span></button>
       <button data-go="stockfish"><b>С ботом</b><span>боты с характером, тренировка дебюта</span></button>
       <button data-go="twin"><b>Против себя</b><span>двойник из твоих партий</span></button>
       <button data-go="local"><b>Вдвоём</b><span>на одном телефоне</span></button>
@@ -1480,7 +1491,7 @@ $('scr-home').onclick = (e) => {
 };
 
 // ---------- прогресс в аккаунте ----------
-const syncData = () => ({ ranked, openings: load(K.openings, {}), ach: { ...achStore }, streak, settings });
+const syncData = () => ({ ranked, equal, openings: load(K.openings, {}), ach: { ...achStore }, streak, settings });
 let syncTimer = 0;
 function pushSync() {
   if (!cloud.me) return;
@@ -1493,6 +1504,7 @@ function pullSync() {
   const m = Sync.mergeAll(syncData(), remote);
   ranked = { ...Rk.newState(), ...m.ranked };
   save(K.ranked, ranked);
+  if (m.equal) { equal = m.equal; save(K.equal, equal); }
   setProgress(m.openings);
   Object.assign(achStore, m.ach);
   save(K.ach, achStore);
@@ -1510,6 +1522,7 @@ function pullSync() {
 
 // ---------- рейтинг и дивизионы ----------
 function rankResultText(rr) {
+  if (rr.equal) { const d = rr.after - rr.before; return `Ровня: ${rr.before} → ${rr.after} (${d >= 0 ? '+' : ''}${d}). Следующая партия на уровне ${rr.after}`; }
   if (rr.placement) {
     return rr.rating == null
       ? `Калибровка: ${rr.placed} из ${Rk.PLACEMENT}`

@@ -38,6 +38,13 @@ export function divisionOf(r) {
 export const expected = (r, opp) => 1 / (1 + 10 ** ((opp - r) / 400));
 export const eloUpdate = (r, opp, score, k = 32) => clamp(r + k * (score - expected(r, opp)));
 
+// «Ровня»: один бот, его Elo всегда равно твоему; старт с рейтинговой или 1000
+export const newEqual = (start) => ({ rating: start ?? START, n: 0, peak: 0 });
+export function applyEqual(st, score) {
+  const rating = eloUpdate(st.rating, st.rating, score, st.n < 10 ? 48 : 32); // первые 10 партий быстрее находит уровень
+  return { rating, n: st.n + 1, peak: Math.max(st.peak, rating) };
+}
+
 export const newState = () => ({ rating: null, est: START, placed: 0, peak: 0, log: [] });
 
 // Соперник: во время калибровки по текущей оценке, потом рейтинг ±60

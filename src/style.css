@@ -393,6 +393,7 @@ input[type=password], input[type=text], input[type=email], input[type=search], s
 .home-grid [data-go="openings"] { --c: #3cc7b4; }
 .home-grid [data-go="mod"] { --c: #9b6bff; }
 .home-grid [data-go="coop"] { --c: #4ac6ff; }
+.home-grid [data-go="equal"] { --c: #ff9f43; }
 #coop-board { flex: 1; aspect-ratio: 1; }
 #coop-status { padding: 10px 12px 4px; font-weight: 700; min-height: 1.4em; }
 #coop-chat { margin: 8px 12px; max-height: 160px; overflow-y: auto; }

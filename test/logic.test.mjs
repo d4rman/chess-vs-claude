@@ -504,3 +504,14 @@ test('вдвоём против бота: совпадение, расхожде
   assert.equal(C.botMove(s, 'd2d4'), null);
   assert.equal(C.resign(s).result.winner, 'b');
 });
+
+test('ровня: бот на твоём рейтинге, победа +, поражение -', async () => {
+  const Rk = await import('../src/ranked.js');
+  let s = Rk.newEqual(null);
+  assert.equal(s.rating, 1000);
+  s = Rk.applyEqual(s, 1);
+  assert.equal(s.rating, 1024);
+  s = Rk.applyEqual(s, 0);
+  assert.equal(s.rating, 1000);
+  assert.equal(Rk.newEqual(1500).rating, 1500);
+});
