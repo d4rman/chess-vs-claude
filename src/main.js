@@ -1243,8 +1243,12 @@ $('btn-result-close').onclick = () => $('dlg-result').close();
 $('status').onclick = () => { if (!review && viewPly == null && game?.result && game.mode !== 'puzzle') showResult(); };
 
 // ---------- история и статистика ----------
-function renderHistory() {
+const HIST_PAGE = 20;
+let histPage = 0;
+function renderHistory(page = 0) {
   const hist = load(K.history, []);
+  const pages = Math.max(1, Math.ceil(hist.length / HIST_PAGE));
+  histPage = Math.min(Math.max(0, page), pages - 1);
   const groups = new Map();
   for (const h of hist) {
     const key = (h.mode === 'claude' ? 'Claude · ' : h.mode === 'import' ? '' : 'Stockfish · ') + h.group;
@@ -1260,7 +1264,7 @@ function renderHistory() {
     + `<p class="muted">Задачи: рейтинг ${pz.rating}, решено ${pz.solved}, не решено ${pz.failed}.</p>`;
   const list = $('history-list');
   list.innerHTML = '';
-  for (const h of hist.slice(0, 100)) {
+  for (const h of hist.slice(histPage * HIST_PAGE, (histPage + 1) * HIST_PAGE)) {
     const d = document.createElement('div');
     d.className = 'game-item';
     const res = { win: 'Победа', loss: 'Поражение', draw: 'Ничья' }[h.outcome];
@@ -1273,7 +1277,14 @@ function renderHistory() {
     copyBtn.onclick = (e) => copyText(h.pgn, e.target);
     list.appendChild(d);
   }
+  $('hist-pager').hidden = pages < 2;
+  $('hist-page').textContent = `${histPage + 1} / ${pages}`;
+  $('hist-prev').disabled = histPage === 0;
+  $('hist-next').disabled = histPage >= pages - 1;
 }
+const histGo = (d) => { renderHistory(histPage + d); $('history-list').scrollIntoView({ block: 'start' }); };
+$('hist-prev').onclick = () => histGo(-1);
+$('hist-next').onclick = () => histGo(1);
 $('btn-history').onclick = () => { renderHistory(); $('dlg-history').showModal(); };
 $('btn-history-close').onclick = () => $('dlg-history').close();
 
