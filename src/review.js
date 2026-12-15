@@ -174,17 +174,23 @@ export function playedLine(h) {
   return `точность ${acc}` + (few ? '' : ` · ≈ ${gameElo(acc, h.analysis.counts?.[h.player])} Elo`);
 }
 
-// Жертва: отдали фигуру (не пешку) под бой так, что чистый минус не меньше 2 пешек
+// Жертва как на chess.com: после хода соперник может законно взять нашу фигуру (не пешку) с чистым
+// плюсом от 2 пешек. Считается и фигура, которой пошли, и брошенная под боем (проигнорировали угрозу).
+// after: позиция после хода, ход соперника
 export function isSacrifice(after, move) {
-  const v = VAL[move.promotion || move.piece];
-  if (v < 3) return false;
-  const caps = after.moves({ verbose: true }).filter((m) => m.to === move.to);
-  if (!caps.length) return false;
   const gained = move.captured ? VAL[move.captured] : 0;
-  const defended = after.isAttacked(move.to, move.color);
-  const cheapest = Math.min(...caps.map((m) => (m.piece === 'k' ? 99 : VAL[m.piece])));
-  const loss = defended ? v - cheapest : v;
-  return loss - gained >= 2;
+  let worst = 0;
+  for (const m of after.moves({ verbose: true })) {
+    if (!m.captured || m.captured === 'p') continue;
+    const v = VAL[m.captured];
+    // защита: после взятия поле бьёт наша сторона
+    const t = new Chess(after.fen());
+    t.move(m);
+    const defended = t.isAttacked(m.to, move.color);
+    const loss = defended ? v - VAL[m.piece] : v;
+    worst = Math.max(worst, loss);
+  }
+  return worst - gained >= 2;
 }
 
 // moves: SAN; positions[i] = {score, second, uci} для позиции после i полуходов
@@ -207,12 +213,15 @@ export function buildReview(moves, positions) {
     const loss = Math.max(0, wpBefore - wpAfter) / 100;
     const isBest = uci === p.uci;
     const gap = p.second ? (wpBefore - winPct(relCp(p.second))) / 100 : 1;
+    // без этого хода позиция не была бы и так полностью выигранной (по второй линии движка)
+    const wpAlt = p.second ? winPct(relCp(p.second)) : wpBefore;
     let c;
     if (legalCount === 1) c = 'forced';
+    // Блестящий (правила chess.com): лучший или почти лучший ход, жертва фигуры, после хода позиция не хуже равной
+    else if ((isBest || loss < 0.02) && wpAfter >= 50 && wpAlt < 90 && isSacrifice(chess, move)) c = 'brilliant';
     // «Лучший» только за ход движка или равный ему по оценке (разница меньше 0.1 пешки), иначе в выигранной позиции лучшим стал бы почти любой ход
     else if (isBest || relCp(p.score) + relCp(positions[i + 1]?.score) < 10) {
-      if (isBest && isSacrifice(chess, move) && wpAfter >= 50 && wpBefore < 95) c = 'brilliant';
-      else if (isBest && gap >= 0.2 && wpBefore < 95) c = 'great';
+      if (isBest && gap >= 0.2 && wpBefore < 95) c = 'great';
       else c = 'best';
     } else if (loss < 0.02) c = 'excellent';
     else if (loss < 0.05) c = 'good';

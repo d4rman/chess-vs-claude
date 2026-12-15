@@ -2,6 +2,26 @@
 import { Chess } from 'chess.js';
 
 export const colorName = (c) => (c === 'w' ? 'white' : 'black');
+// Материал как на chess.com: какие фигуры соперника взяты и перевес в очках. fen: позиция на доске
+const PV = { p: 1, n: 3, b: 3, r: 5, q: 9 };
+const START = { p: 8, n: 2, b: 2, r: 2, q: 1 };
+export function material(fen) {
+  const cnt = { w: { p: 0, n: 0, b: 0, r: 0, q: 0 }, b: { p: 0, n: 0, b: 0, r: 0, q: 0 } };
+  for (const ch of fen.split(' ')[0]) {
+    const t = ch.toLowerCase();
+    if (t in PV) cnt[ch === t ? 'b' : 'w'][t]++;
+  }
+  const score = (c) => Object.keys(PV).reduce((s, t) => s + cnt[c][t] * PV[t], 0);
+  // взятые фигуры противника; превращённые пешки не считаем взятыми
+  const took = (c) => {
+    const o = cnt[c === 'w' ? 'b' : 'w'];
+    const extra = Object.keys(PV).filter((t) => t !== 'p').reduce((s, t) => s + Math.max(0, o[t] - START[t]), 0);
+    return Object.fromEntries(Object.keys(PV).map((t) => [t, Math.max(0, START[t] - o[t] - (t === 'p' ? extra : 0))]));
+  };
+  const diff = score('w') - score('b');
+  return { w: { took: took('w'), plus: Math.max(0, diff) }, b: { took: took('b'), plus: Math.max(0, -diff) } };
+}
+
 export const colorRu = (c) => (c === 'w' ? 'белыми' : 'чёрными');
 
 // fen: стартовая позиция (у задач), иначе начальная

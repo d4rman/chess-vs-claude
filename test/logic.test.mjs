@@ -88,6 +88,20 @@ test('разбор: жертва фигуры', () => {
   assert.equal(sac(['e4', 'd5', 'exd5']), false); // пешка
   assert.equal(sac(['Nf3']), false); // никто не бьёт
   assert.equal(sac(['e4', 'e5', 'Nf3', 'd6', 'd4', 'Bg4', 'dxe5', 'Bxf3']), false); // размен
+  // мат Легаля: Nxe5 бросает ферзя d1 под слона g4
+  assert.equal(sac(['e4', 'e5', 'Nf3', 'd6', 'Bc4', 'Bg4', 'Nc3', 'g6', 'Nxe5']), true);
+});
+
+test('материал: взятые фигуры и перевес', () => {
+  const m = (moves) => L.material(L.replay(moves).fen());
+  assert.deepEqual(m([]).w, { took: { p: 0, n: 0, b: 0, r: 0, q: 0 }, plus: 0 });
+  const a = m(['e4', 'd5', 'exd5', 'Nf6', 'c4', 'Nxd5', 'cxd5']); // белые взяли пешку и коня, чёрные пешку
+  assert.deepEqual(a.w, { took: { p: 1, n: 1, b: 0, r: 0, q: 0 }, plus: 3 });
+  assert.deepEqual(a.b, { took: { p: 1, n: 0, b: 0, r: 0, q: 0 }, plus: 0 });
+  // превращение: у белых два ферзя и нет пешек, одна пешка ушла в ферзя, а не взята
+  const p = L.material('k7/Q7/8/8/8/8/8/KQ6 w - - 0 1');
+  assert.equal(p.b.took.p, 7);
+  assert.equal(p.w.plus, 18);
 });
 
 test('разбор: классы ходов, лучший ход и точность', () => {

@@ -135,6 +135,7 @@ function render() {
     for (const id of ['btn-undo', 'btn-resign', 'btn-hint']) $(id).disabled = true;
     for (const id of ['puzzle-bar', 'review-bar', 'review-top', 'review-summary', 'comment']) $(id).hidden = true;
     $('moves').innerHTML = '';
+    renderMaterial(null);
     renderClocks();
     return;
   }
@@ -181,6 +182,7 @@ function render() {
   $('me-name').textContent = meName;
   $('ava-me').textContent = meName[0].toUpperCase();
   $('cost').textContent = local ? localOp(g, side) : puzzle ? `Рейтинг ${pz.rating} · серия ${pz.streak}` : '';
+  renderMaterial(puzzle ? null : chess.fen(), side);
 
   const st = $('status');
   st.classList.toggle('thinking', busy && !review);
@@ -215,6 +217,17 @@ function render() {
   if (g.analysis) { barCp = g.analysis.evals[ply]; }
   renderEvalBar();
   renderClocks();
+}
+
+// Взятые фигуры и перевес под именами игроков
+const MAT_SYM = { p: '♟', n: '♞', b: '♝', r: '♜', q: '♛' };
+function renderMaterial(fen, bottom) {
+  const m = fen ? L.material(fen) : null;
+  for (const [id, s] of [['mat-me', bottom], ['mat-top', bottom === 'w' ? 'b' : 'w']]) {
+    const x = m?.[s];
+    const icons = x ? Object.entries(x.took).map(([t, n]) => MAT_SYM[t].repeat(n)).join('') : '';
+    $(id).innerHTML = icons + (x?.plus ? ` <b>+${x.plus}</b>` : '');
+  }
 }
 
 // Часы: нижние принадлежат стороне внизу доски
