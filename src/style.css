@@ -56,9 +56,11 @@ button.link { background: none; box-shadow: none; color: var(--muted); font-weig
 .pname { display: flex; flex-direction: column; min-width: 0; }
 .pname b { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pname .muted { font-size: 13px; }
-.pname .mat { font-size: 14px; line-height: 1.1; color: var(--muted, #9a9a9a); letter-spacing: -2px; white-space: nowrap; }
+.pname .mat { font-size: 13px; line-height: 18px; color: var(--muted); white-space: nowrap; display: flex; align-items: center; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; pointer-events: none; }
+.pname .mat .cg-wrap { display: inline-block; width: 18px; height: 18px; margin-right: -5px; flex: none; }
+.pname .mat .cg-wrap piece { position: static; display: block; width: 100%; height: 100%; background-size: cover; will-change: auto; }
 .pname .mat:empty { display: none; }
-.pname .mat b { letter-spacing: 0; font-size: 13px; }
+.pname .mat b { margin-left: 9px; font-size: 13px; }
 
 .board-row { display: flex; width: 100%; }
 #board { flex: 1; aspect-ratio: 1; }

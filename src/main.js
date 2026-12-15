@@ -220,12 +220,14 @@ function render() {
 }
 
 // Взятые фигуры и перевес под именами игроков
-const MAT_SYM = { p: '♟', n: '♞', b: '♝', r: '♜', q: '♛' };
+// Значки теми же картинками, что и фигуры на доске: символы ♟♞ на iPhone рисуются разными шрифтами
+const MAT_ROLE = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen' };
 function renderMaterial(fen, bottom) {
   const m = fen ? L.material(fen) : null;
   for (const [id, s] of [['mat-me', bottom], ['mat-top', bottom === 'w' ? 'b' : 'w']]) {
     const x = m?.[s];
-    const icons = x ? Object.entries(x.took).map(([t, n]) => MAT_SYM[t].repeat(n)).join('') : '';
+    const piece = `<span class="cg-wrap"><piece class="%r ${s === 'w' ? 'black' : 'white'}"></piece></span>`; // взяты фигуры соперника
+    const icons = x ? Object.entries(x.took).map(([t, n]) => piece.replace('%r', MAT_ROLE[t]).repeat(n)).join('') : '';
     $(id).innerHTML = icons + (x?.plus ? ` <b>+${x.plus}</b>` : '');
   }
 }
