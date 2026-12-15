@@ -144,7 +144,8 @@ function render() {
   const ply = shownPly();
   let chess = ply === g.moves.length ? full : displayed();
   let last = hist[ply - 1];
-  const bestSan = bestView === ply && (review || g.result) ? g.analysis?.best[ply - 1] : null;
+  // «Показать лучший» или «Почему блестящий»: у блестящего первый ход варианта = ход партии
+  const bestSan = bestView === ply && (review || g.result) ? g.analysis?.best[ply - 1] || (bestLine?.ply === ply && bestLine.brill && bestLine.sans[0]) : null;
   if (bestSan) { // «Показать лучший»: позиция до хода плюс ход движка и, если посчитан, его вариант
     chess = L.replay(g.moves.slice(0, ply - 1), g.fen);
     const line = bestLine?.ply === ply ? bestLine.sans.slice(0, bestLine.step) : [bestSan];
@@ -167,7 +168,7 @@ function render() {
     lastMove: last ? [last.from, last.to] : undefined,
     check: chess.inCheck(),
     movable: sandbox ? { color: 'both', dests: L.destsOf(chess) } : { color: L.colorName(side), dests: myTurn ? L.destsOf(chess) : new Map() },
-    drawable: { autoShapes: sandbox ? sandboxShapes(chess) : bestSan ? [{ orig: last.to, customSvg: { html: boardBadge('best') } }] : shapes(g, ply, chess.fen(), live) },
+    drawable: { autoShapes: sandbox ? sandboxShapes(chess) : bestSan ? [{ orig: last.to, customSvg: { html: boardBadge(bestLine?.brill ? (bestLine.step === 1 ? 'brilliant' : 'best') : 'best') } }] : shapes(g, ply, chess.fen(), live) },
   });
   if (flip) cg.redrawAll(); // иначе после переворота стрелки рисуются со старыми координатами
 
@@ -321,13 +322,19 @@ function renderReview(g, ply) {
       + why.map((t) => `<div class="mc-why">${t}</div>`).join('')
       + (canShow ? `<button id="btn-show-best" class="small">${bestView === ply ? 'Вернуться к ходу партии' : 'Показать лучший'}</button>` : '');
     const bl = bestLine?.ply === ply ? bestLine : null;
+    const brillWhy = c === 'brilliant' && bestView === ply && bl?.brill ? brillText(bl) : '';
     const lineHtml = bestView !== ply ? '' : !bl ? '<div class="mc-why">Движок считает продолжение…</div>'
       : `<div class="mc-why">${bl.sans.map((s, j) => { const k = ply - 1 + j; return `${k % 2 === 0 ? (k / 2 + 1) + '. ' : j === 0 ? ((k + 1) / 2) + '... ' : ''}${j < bl.step ? `<b>${s}</b>` : s}`; }).join(' ')}</div>
         <div class="row"><button id="bl-prev" class="small"${bl.step > 1 ? '' : ' disabled'}>‹ Назад</button><button id="bl-next" class="small"${bl.step < bl.sans.length ? '' : ' disabled'}>Дальше ›</button></div>`;
-    const head = bestView === ply
+    const head = bestView === ply && c === 'brilliant'
+      ? `${R.badgeSvg('brilliant', 26)}<span><b>Почему ${san} блестящий</b></span>`
+      : bestView === ply
       ? `${R.badgeSvg('best', 26)}<span><b>Вариант движка с ходом ${best}</b></span>`
       : `${R.badgeSvg(c, 26)}<span><b>${who}: ${san}</b> <span style="color:${m.color}">${m.label.toLowerCase()}</span></span><span class="mc-eval">${L.evalText(a.evals[ply])}</span>`;
-    card.innerHTML = `<div class="mc-line">${head}</div>${lineHtml}${tail}`;
+    const brillBtn = c === 'brilliant' && (review || g.result) ? `<button id="btn-show-brill" class="small">${bestView === ply ? 'Вернуться к ходу партии' : 'Почему блестящий: показать вариант'}</button>` : '';
+    card.innerHTML = `<div class="mc-line">${head}</div>${brillWhy}${lineHtml}${tail}${brillBtn}`;
+    const bb = $('btn-show-brill');
+    if (bb) bb.onclick = () => { bestView = bestView === ply ? null : ply; render(); if (bestView) loadBrillLine(g, ply); };
     const sb = $('btn-show-best');
     if (sb) sb.onclick = () => { bestView = bestView === ply ? null : ply; render(); if (bestView) loadBestLine(g, ply, best); };
     if (bl) {
@@ -493,6 +500,39 @@ function sandboxShapes(chess) {
   const inf = sandbox.info;
   if (!inf || inf.fen !== chess.fen() || !inf.uci) return [];
   return [{ orig: inf.uci.slice(0, 2), dest: inf.uci.slice(2, 4), brush: 'green' }];
+}
+
+// Блестящий ход: соперник берёт отданную фигуру, дальше лучшая игра движка. Показываем, чем жертва окупается.
+async function loadBrillLine(g, ply) {
+  if (bestLine?.ply === ply) return;
+  const c = L.replay(g.moves.slice(0, ply), g.fen);
+  const move = c.history({ verbose: true }).at(-1);
+  const sac = R.sacrificeOf(c, move);
+  const sans = [move.san];
+  let cp = null;
+  try {
+    if (sac) {
+      c.move(sac.san);
+      sans.push(sac.san);
+      const turn = c.turn(); // оценка движка от стороны, сделавшей жертву
+      const r = await engine.search(c.fen(), { skill: 20, movetime: 1200 });
+      for (const u of (r.pvs[0]?.line || []).slice(0, 8)) {
+        try { sans.push(c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }).san); } catch { break; }
+      }
+      cp = c.isCheckmate() ? (c.turn() === 'w' ? -10000 : 10000) : L.toWhiteCp(r.score, turn);
+    }
+  } catch (e) { return showError('Движок не ответил: ' + e.message); }
+  if (bestView !== ply) return;
+  bestLine = { ply, sans, step: sac ? 2 : 1, brill: true, sac, cp, actual: g.moves[ply] || null };
+  render();
+}
+
+function brillText(bl) {
+  if (!bl.sac) return '<div class="mc-why">Ход оценён как жертва, но точное взятие здесь не найти: смотри график оценки дальше по партии.</div>';
+  const took = bl.actual === bl.sans[1];
+  const end = bl.cp == null ? '' : Math.abs(bl.cp) >= 9000 ? ' Вариант заканчивается матом.' : ` Оценка в конце варианта за белых ${L.evalText(bl.cp)}.`;
+  return `<div class="mc-why">Ход отдаёт ${R.sacrificeText(bl.sac)}: соперник может сыграть <b>${bl.sans[1]}</b>. Но после взятия у него всё плохо, вот лучшая игра обеих сторон.${end}</div>
+    <div class="mc-why">В партии соперник ${bl.actual ? (took ? 'взял фигуру.' : `не стал брать и сыграл ${bl.actual}.`) : 'не успел ответить.'}</div>`;
 }
 
 // Вариант движка после лучшего хода: до 8 полуходов в SAN

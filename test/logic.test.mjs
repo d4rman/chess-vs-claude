@@ -93,6 +93,9 @@ test('разбор: жертва фигуры', () => {
   // брошенная ладья, но в ответ сразу берём ладью соперника: размен, не жертва
   const c = new (L.replay([]).constructor)('r1b1k1nr/p3pp2/2p3p1/2Pqb2p/4QPP1/8/PP1NN2P/R1B1KB1R w KQkq - 0 15');
   assert.equal(R.isSacrifice(c, c.move('Qxe5')), false);
+  const lg = L.replay(['e4', 'e5', 'Nf3', 'd6', 'Bc4', 'Bg4', 'Nc3', 'g6']);
+  const s = R.sacrificeOf(lg, lg.move('Nxe5'));
+  assert.deepEqual([s.san, R.sacrificeText(s)], ['Bxd1', 'ферзя на d1']);
 });
 
 test('блестящие ходы: пересчёт старых разборов', () => {

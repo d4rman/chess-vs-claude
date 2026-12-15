@@ -178,17 +178,24 @@ export function playedLine(h) {
 // плюсом от 2 пешек. Считается и фигура, которой пошли, и брошенная под боем (проигнорировали угрозу).
 // Чистый плюс: взятое минус то, что мы сразу берём в ответ (на том же поле или в другом месте доски).
 // after: позиция после хода, ход соперника
-export function isSacrifice(after, move) {
+export const isSacrifice = (after, move) => !!sacrificeOf(after, move);
+
+// Что именно отдали: {san: взятие соперника, piece, square} или null, если это не жертва
+export function sacrificeOf(after, move) {
   const gained = move.captured ? VAL[move.captured] : 0;
-  let worst = 0;
+  let worst = null;
   for (const m of after.moves({ verbose: true })) {
     if (!m.captured || m.captured === 'p') continue;
     const t = new Chess(after.fen());
     t.move(m);
-    worst = Math.max(worst, VAL[m.captured] - bestCapture(t));
+    const net = VAL[m.captured] - bestCapture(t);
+    if (!worst || net > worst.net) worst = { net, san: m.san, piece: m.captured, square: m.to };
   }
-  return worst - gained >= 2;
+  return worst && worst.net - gained >= 2 ? worst : null;
 }
+
+// Фраза «отдаёшь ладью на h1» для объяснения жертвы
+export const sacrificeText = (s) => `${ACC[s.piece]} на ${s.square}`;
 
 // Лучшее немедленное взятие для стороны, которая ходит: ценность взятого минус свою фигуру, если поле защищено
 function bestCapture(pos) {
