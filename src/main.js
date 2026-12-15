@@ -173,7 +173,7 @@ function render() {
   if (flip) cg.redrawAll(); // иначе после переворота стрелки рисуются со старыми координатами
 
   const puzzle = !review && g.mode === 'puzzle';
-  $('matchup').textContent = review ? review.opp : puzzle ? (g.kind === 'daily' ? 'Задача дня' : g.kind === 'mistake' ? 'Твоя ошибка' : g.kind === 'brill' ? 'Блестящий ход' : `Задача, рейтинг ${g.rating}`) : local ? (side === 'w' ? 'Чёрные' : 'Белые') : opponentLabel(g);
+  $('matchup').textContent = review ? review.opp : puzzle ? (g.kind === 'daily' ? 'Задача дня' : g.kind === 'mistake' ? 'Твоя ошибка' : `Задача, рейтинг ${g.rating}`) : local ? (side === 'w' ? 'Чёрные' : 'Белые') : opponentLabel(g);
   $('sub-top').textContent = review ? review.sub
     : puzzle ? (g.result ? '' : `Найдите ход за ${g.player === 'w' ? 'белых' : 'чёрных'}`)
     : local ? localOp(g, side === 'w' ? 'b' : 'w')
@@ -701,6 +701,10 @@ function puzzleCheckDone(chess) {
   game.result = { winner: game.player, reason: game.failed ? 'Решено, но не с первой попытки' : 'Решено!' };
   if (!game.failed) rate(1);
   if (game.kind) kindDone(game.kind === 'daily' || !game.failed); // в задаче дня ошибки считаются попытками
+  if (game.brill) { // блестящий ход больше не повторяем, даже если решён со второй попытки
+    const st = load(K_BP, { solved: [] });
+    if (!st.solved.includes(game.brill)) { st.solved.push(game.brill); save(K_BP, st); }
+  }
 }
 
 async function puzzleMove(m) {
@@ -715,7 +719,7 @@ async function puzzleMove(m) {
     if (game !== g) return;
     if (ok) game.solution[n] = P.uciOf(m);
   }
-  if (!ok && game.kind === 'brill' && n > 0) { // продолжение атаки: засчитываем ход не хуже варианта движка
+  if (!ok && game.brill && n > 0) { // продолжение атаки: засчитываем ход не хуже варианта движка
     const g = game;
     const mine = current();
     mine.move(m.san);
@@ -751,6 +755,20 @@ async function newPuzzle() {
   } catch {
     return showError('Не удалось загрузить задачи. Проверь интернет и попробуй ещё.');
   }
+  // примерно каждая четвёртая задача: блестящий ход из своих партий или партий друзей
+  if (Math.random() < 0.25) {
+    const pool = await brillPool();
+    if (pool.length) {
+      $('status').textContent = 'Готовлю задачу…';
+      const b = await brillPuzzle(pool[Math.floor(Math.random() * pool.length)]);
+      if (b) {
+        game = b;
+        token++; busy = false; viewPly = null; hint = null;
+        hideError(); persist(); render();
+        return;
+      }
+    }
+  }
   const i = P.pickPuzzle(puzzles, pz.rating, new Set(pz.seen));
   const [fen, line, rating] = puzzles[i];
   if (!pz.seen.includes(i)) pz.seen.push(i);
@@ -771,7 +789,7 @@ async function newPuzzle() {
   maybeAiTurn();
 }
 
-$('btn-pz-next').onclick = () => { if (review) closeReview(); if (game?.kind === 'mistake') startMistake(); else if (game?.kind === 'brill') startBrill(); else newPuzzle(); };
+$('btn-pz-next').onclick = () => { if (review) closeReview(); if (game?.kind === 'mistake') startMistake(); else newPuzzle(); };
 
 // ---------- свои ошибки: позиции, где ты ошибся в разобранных партиях ----------
 const K_MS = 'chess.mistakes';
@@ -807,29 +825,30 @@ function startMistake() {
   hideError(); persist(); render();
 }
 
-// ---------- блестящие ходы как задачи: свои и друзей ----------
+// ---------- блестящие ходы в общей базе задач: свои и друзей ----------
 // Задача: найти жертву, соперник её берёт, дальше довести атаку по варианту движка
 const K_BP = 'chess.brillpz';
-async function startBrill() {
-  const st = load(K_BP, { solved: [] });
+let friendBrill = { at: 0, list: [] };
+async function brillPool() {
   const all = myBrilliants().map((b) => ({ key: `me:${b.h.id}:${b.ply}`, h: b.h, ply: b.ply, who: 'Твоя партия' }));
-  if (cloud.me) {
+  if (cloud.me && Date.now() - friendBrill.at > 5 * 60e3) { // друзей спрашиваем не чаще раза в 5 минут
     try {
+      const list = [];
       for (const p of (await cloud.friends()).filter((x) => x.status === 'friend')) {
-        for (const x of Array.isArray(p.app_data?.brill) ? p.app_data.brill : []) all.push({ key: `${p.id}:${x.id}:${x.p}`, uid: p.id, id: x.id, ply: +x.p, who: `Партия ${p.username}` });
+        for (const x of Array.isArray(p.app_data?.brill) ? p.app_data.brill : []) list.push({ key: `${p.id}:${x.id}:${x.p}`, uid: p.id, id: x.id, ply: +x.p, who: `Партия ${p.username}` });
       }
+      friendBrill = { at: Date.now(), list };
     } catch { /* без сети только свои */ }
   }
-  if (!all.length) { showTab('home'); return alert('Пока нет блестящих ходов ни у тебя, ни у друзей. Разбери партии в профиле.'); }
-  const left = all.filter((m) => !st.solved.includes(m.key));
-  const pool = left.length ? left : all;
-  const m = pool[Math.floor(Math.random() * pool.length)];
-  boardTab = 'puzzle';
-  showTab('puzzle', false);
-  $('status').textContent = 'Готовлю задачу…';
+  const solved = new Set(load(K_BP, { solved: [] }).solved);
+  return [...all, ...friendBrill.list].filter((m) => !solved.has(m.key));
+}
+
+// Готовая задача из блестящего хода или null
+async function brillPuzzle(m) {
   let h = m.h;
-  try { h ??= await cloud.gameOf(m.uid, m.id); } catch { /* ниже */ }
-  if (!h?.moves?.[m.ply - 1]) return showError('Не удалось загрузить партию. Нажми «Следующая».');
+  try { h ??= await cloud.gameOf(m.uid, m.id); } catch { return null; }
+  if (!h?.moves?.[m.ply - 1]) return null;
   const start = L.replay(h.moves.slice(0, m.ply - 1));
   const t = new Chess(start.fen());
   const mv = t.move(h.moves[m.ply - 1]);
@@ -843,13 +862,13 @@ async function startBrill() {
     } catch { /* без продолжения: только сама жертва */ }
     if (solution.length % 2 === 0) solution.pop(); // задача заканчивается ходом игрока
   }
-  game = {
-    id: Date.now(), date: new Date().toISOString(), mode: 'puzzle', kind: 'brill', key: m.key, fen: start.fen(),
+  // shortcut: сложность по длине решения (1, 2, 3 хода игрока), точного рейтинга у таких задач нет
+  const rating = [1400, 1700, 1900][Math.min(2, (solution.length - 1) / 2)];
+  return {
+    id: Date.now(), date: new Date().toISOString(), mode: 'puzzle', brill: m.key, fen: start.fen(), rating,
     solution, player: start.turn(), moves: [], result: null, failed: false,
-    comment: { text: `${m.who}, ${new Date(h.date).toLocaleDateString('ru-RU')}. Здесь есть блестящая жертва. Найди её${solution.length > 1 ? ' и доведи атаку' : ''}. Задач: ${left.length} из ${all.length} не решено.` },
+    comment: { text: `Блестящий ход: ${m.who.toLowerCase()}, ${new Date(h.date).toLocaleDateString('ru-RU')}. Найди жертву${solution.length > 1 ? ' и доведи атаку' : ''}.` },
   };
-  token++; busy = false; viewPly = null; hint = null;
-  hideError(); persist(); render();
 }
 
 // ---------- задача дня: одна на всех, результаты друзей ----------
@@ -871,10 +890,9 @@ async function startDaily() {
   hideError(); persist(); render(); renderDaily(); maybeAiTurn();
 }
 function kindDone(solved) {
-  if (game.kind === 'mistake' || game.kind === 'brill') {
-    const k = game.kind === 'mistake' ? K_MS : K_BP;
-    const st = load(k, { solved: [] });
-    if (solved && !st.solved.includes(game.key)) { st.solved.push(game.key); save(k, st); }
+  if (game.kind === 'mistake') {
+    const st = load(K_MS, { solved: [] });
+    if (solved && !st.solved.includes(game.key)) { st.solved.push(game.key); save(K_MS, st); }
     return;
   }
   const d = load(K_DAILY, {});
@@ -1633,7 +1651,6 @@ function renderHome() {
       <button data-go="openings"><b>Дебюты</b><span>дебюты и гамбиты, тренировка</span></button>
       <button data-go="daily"><b>Задача дня</b><span>${load(K_DAILY, {}).day === dayUTC() ? 'решена сегодня' : 'одна на всех, таблица друзей'}</span></button>
       <button data-go="mistakes"><b>Мои ошибки</b><span>позиции, где ты ошибся</span></button>
-      <button data-go="brill"><b>Блестящие ходы</b><span>найди жертву из своих партий и партий друзей</span></button>
       <button data-go="coop"><b>Вдвоём против бота</b><span>с другом по сети, выбираете ход вместе</span></button>
       <button data-go="mod"><b>Мод со скиллами</b><span>портал, связь, обмен, возрождение</span></button>
     </div>`;
@@ -1646,7 +1663,6 @@ $('scr-home').onclick = (e) => {
   if (v === 'openings') return showOpenings();
   if (v === 'daily') return startDaily();
   if (v === 'mistakes') return startMistake();
-  if (v === 'brill') return startBrill();
   if (v === 'mod') return showModMenu();
   if (v === 'coop') return showCoopMenu();
   settings.mode = v;
