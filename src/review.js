@@ -274,7 +274,8 @@ export function brilliantsOf(h) {
         const sign = h.player === 'w' ? 1 : -1;
         const wb = winPct(sign * a.evals[i]);
         const wa = winPct(sign * a.evals[i + 1]);
-        ok = (a.best?.[i] == null || wb - wa < 2) && wa >= 50 && wb < 95 && isSacrifice(c, m);
+        // второй линии нет: «и так выигрывал» по оценке до хода, порог как у второй линии в buildReview
+        ok = (a.best?.[i] == null || wb - wa < 2) && wa >= 50 && wb < 90 && isSacrifice(c, m);
       }
       if (ok) out.push({ ply: i + 1, san: m.san });
     }
