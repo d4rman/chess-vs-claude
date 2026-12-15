@@ -407,6 +407,7 @@ input[type=password], input[type=text], input[type=email], input[type=search], s
 #coop-moves { padding: 4px 12px; }
 .home-grid [data-go="daily"] { --c: #ffd54a; }
 .home-grid [data-go="mistakes"] { --c: #ff7aa8; }
+.home-grid [data-go="brill"] { --c: #1fb5a0; }
 #daily-board { margin: 8px 12px; }
 .daily-row { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); color: var(--text); }
 .home-grid b { font-size: 16px; }
