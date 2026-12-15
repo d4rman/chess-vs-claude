@@ -176,21 +176,30 @@ export function playedLine(h) {
 
 // Жертва как на chess.com: после хода соперник может законно взять нашу фигуру (не пешку) с чистым
 // плюсом от 2 пешек. Считается и фигура, которой пошли, и брошенная под боем (проигнорировали угрозу).
+// Чистый плюс: взятое минус то, что мы сразу берём в ответ (на том же поле или в другом месте доски).
 // after: позиция после хода, ход соперника
 export function isSacrifice(after, move) {
   const gained = move.captured ? VAL[move.captured] : 0;
   let worst = 0;
   for (const m of after.moves({ verbose: true })) {
     if (!m.captured || m.captured === 'p') continue;
-    const v = VAL[m.captured];
-    // защита: после взятия поле бьёт наша сторона
     const t = new Chess(after.fen());
     t.move(m);
-    const defended = t.isAttacked(m.to, move.color);
-    const loss = defended ? v - VAL[m.piece] : v;
-    worst = Math.max(worst, loss);
+    worst = Math.max(worst, VAL[m.captured] - bestCapture(t));
   }
   return worst - gained >= 2;
+}
+
+// Лучшее немедленное взятие для стороны, которая ходит: ценность взятого минус свою фигуру, если поле защищено
+function bestCapture(pos) {
+  let best = 0;
+  for (const m of pos.moves({ verbose: true })) {
+    if (!m.captured) continue;
+    const t = new Chess(pos.fen());
+    t.move(m);
+    best = Math.max(best, VAL[m.captured] - (t.isAttacked(m.to, t.turn()) ? VAL[m.piece] : 0));
+  }
+  return best;
 }
 
 // moves: SAN; positions[i] = {score, second, uci} для позиции после i полуходов

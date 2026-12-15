@@ -90,6 +90,9 @@ test('разбор: жертва фигуры', () => {
   assert.equal(sac(['e4', 'e5', 'Nf3', 'd6', 'd4', 'Bg4', 'dxe5', 'Bxf3']), false); // размен
   // мат Легаля: Nxe5 бросает ферзя d1 под слона g4
   assert.equal(sac(['e4', 'e5', 'Nf3', 'd6', 'Bc4', 'Bg4', 'Nc3', 'g6', 'Nxe5']), true);
+  // брошенная ладья, но в ответ сразу берём ладью соперника: размен, не жертва
+  const c = new (L.replay([]).constructor)('r1b1k1nr/p3pp2/2p3p1/2Pqb2p/4QPP1/8/PP1NN2P/R1B1KB1R w KQkq - 0 15');
+  assert.equal(R.isSacrifice(c, c.move('Qxe5')), false);
 });
 
 test('блестящие ходы: пересчёт старых разборов', () => {
