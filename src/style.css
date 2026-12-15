@@ -432,3 +432,5 @@ dialog[open] { animation: pop-in .2s ease-out; }
 #move-card, #key-moments .km { transition: background .2s, transform .15s; }
 button { transition: filter .1s, transform .08s, box-shadow .08s; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+.brill { color: #1fb5a0; }

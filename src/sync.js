@@ -48,5 +48,6 @@ export function mergeAll(local, remote = {}) {
     ach: mergeAch(local.ach, remote.ach),
     streak: mergeStreak(local.streak, remote.streak),
     equal: (remote.equal?.n || 0) > (local.equal?.n || 0) ? remote.equal : local.equal, // «Ровня»: где больше партий
+    brill: local.brill, // считается из истории, на пустом устройстве уже взят из аккаунта
   };
 }

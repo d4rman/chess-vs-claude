@@ -1003,19 +1003,26 @@ function showResult() {
 const accText = (g) => { const a = R.gameAccuracy(g.analysis.evals); return 'Точность: вы ' + (a[g.player] ?? '–') + '%, соперник ' + (a[g.player === 'w' ? 'b' : 'w'] ?? '–') + '%'; };
 
 // g: текущая партия или партия из истории; out: куда писать прогресс
+// Оценки движка для каждой позиции партии; null, если alive() сказал прекратить
+async function enginePositions(moves, onStep, alive) {
+  const c = new Chess();
+  const positions = [];
+  for (let i = 0; i <= moves.length; i++) {
+    if (i > 0) c.move(moves[i - 1]);
+    onStep(i);
+    const r = await engine.search(c.fen(), { skill: 20, movetime: ANALYSIS_MOVETIME, multipv: 2 });
+    positions.push({ score: r.pvs[0]?.score || r.score, uci: r.uci, second: r.pvs[1]?.score || null });
+    if (!alive()) return null;
+  }
+  return positions;
+}
+
 async function analyze(g, btn, out) {
   if (g.analysis) return openAnalysis();
   btn.disabled = true;
-  const c = new Chess();
-  const positions = [];
   try {
-    for (let i = 0; i <= g.moves.length; i++) {
-      if (i > 0) c.move(g.moves[i - 1]);
-      out.textContent = 'Stockfish разбирает партию: ' + i + ' из ' + g.moves.length;
-      const r = await engine.search(c.fen(), { skill: 20, movetime: ANALYSIS_MOVETIME, multipv: 2 });
-      positions.push({ score: r.pvs[0]?.score || r.score, uci: r.uci, second: r.pvs[1]?.score || null });
-      if (shown() !== g && game !== g) return;
-    }
+    const positions = await enginePositions(g.moves, (i) => { out.textContent = 'Stockfish разбирает партию: ' + i + ' из ' + g.moves.length; }, () => shown() === g || game === g);
+    if (!positions) return;
     g.analysis = R.buildReview(g.moves, positions);
     if (g === game) persist();
     const hist = load(K.history, []);
@@ -1037,8 +1044,38 @@ function openAnalysis() {
   $('review-top').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 
+// ---------- разбор всех партий и блестящие ходы ----------
+// Блестящие ходы по всем разобранным партиям, новые сверху
+const myBrilliants = () => load(K.history, []).flatMap((h) => R.brilliantsOf(h).map((b) => ({ h, ...b })));
+let bulk = null; // идёт разбор всех: {done, total, ply, n, stop}
+async function analyzeAll(onTick) {
+  if (bulk) { bulk.stop = true; return; }
+  const ids = load(K.history, []).filter((h) => !h.analysis && h.moves?.length && h.player).map((h) => h.id);
+  bulk = { done: 0, total: ids.length, ply: 0, n: 0, stop: false };
+  onTick();
+  for (const id of ids) {
+    const h0 = load(K.history, []).find((x) => x.id === id);
+    if (h0 && !h0.analysis) {
+      let positions;
+      try {
+        positions = await enginePositions(h0.moves, (i) => { bulk.ply = i; bulk.n = h0.moves.length; onTick(); }, () => !bulk.stop);
+      } catch (e) { console.warn('Разбор всех:', e.message); break; }
+      if (!positions) break;
+      const hist = load(K.history, []);
+      const h = hist.find((x) => x.id === id);
+      if (h) { h.analysis = R.buildReview(h.moves, positions); h.synced = false; save(K.history, hist); }
+    }
+    bulk.done++;
+    onTick();
+  }
+  bulk = null;
+  syncHistory();
+  pushSync();
+  onTick();
+}
+
 // ---------- просмотр партии из истории ----------
-function openReview(h, meName = null) {
+function openReview(h, meName = null, ply = null) {
   let { moves, player } = h;
   if (!moves) { // записи до этой версии хранили только PGN
     const c = new Chess();
@@ -1055,6 +1092,7 @@ function openReview(h, meName = null) {
   $('dlg-history').close();
   render();
   updateEval();
+  if (ply) goPly(ply);
 }
 
 function closeReview() {
@@ -1437,7 +1475,7 @@ $('tabs').onclick = (e) => { const t = e.target.closest('[data-tab]')?.dataset.t
 async function restoreGames() {
   const remote = await cloud.myGames();
   const merged = Sync.mergeHistory(load(K.history, []), remote);
-  if (merged) { save(K.history, merged); twinCache = null; }
+  if (merged) { save(K.history, merged); twinCache = null; pushSync(); }
   return { total: remote.length, merged };
 }
 
@@ -1515,7 +1553,12 @@ $('scr-home').onclick = (e) => {
 };
 
 // ---------- прогресс в аккаунте ----------
-const syncData = () => ({ ranked, equal, openings: load(K.openings, {}), ach: { ...achStore }, streak, settings });
+// brill: последние блестящие ходы, их видят другие в профиле
+function brillData() {
+  const list = myBrilliants().slice(0, 20).map(({ h, ply, san }) => ({ id: h.id, d: h.date, o: h.opponent, p: ply, s: san }));
+  return list.length ? list : cloud.me?.app_data?.brill || []; // история ещё не скачана: не затираем аккаунт
+}
+const syncData = () => ({ ranked, equal, openings: load(K.openings, {}), ach: { ...achStore }, streak, settings, brill: brillData() });
 let syncTimer = 0;
 function pushSync() {
   if (!cloud.me) return;
@@ -1629,6 +1672,9 @@ syncAch(load(K.history, []));
 
 initSocial({
   restoreGames,
+  brilliants: myBrilliants,
+  analyzeAll,
+  bulk: () => bulk,
   rankedCard,
   awards: awardsNow,
   streak: () => Aw.liveStreak(streak),

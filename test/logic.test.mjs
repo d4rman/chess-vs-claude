@@ -92,6 +92,16 @@ test('разбор: жертва фигуры', () => {
   assert.equal(sac(['e4', 'e5', 'Nf3', 'd6', 'Bc4', 'Bg4', 'Nc3', 'g6', 'Nxe5']), true);
 });
 
+test('блестящие ходы: пересчёт старых разборов', () => {
+  const moves = ['e4', 'e5', 'Nf3', 'd6', 'Bc4', 'Bg4', 'Nc3', 'g6', 'Nxe5'];
+  const analysis = { evals: Array(10).fill(100), best: Array(9).fill(null), cls: Array(9).fill('best') };
+  assert.deepEqual(R.brilliantsOf({ moves, player: 'w', analysis }), [{ ply: 9, san: 'Nxe5' }]);
+  assert.deepEqual(R.brilliantsOf({ moves, player: 'b', analysis }), []); // ход соперника не наш
+  assert.deepEqual(R.brilliantsOf({ moves, player: 'w', analysis: { ...analysis, v: 2 } }), []); // v2: верим классам
+  assert.deepEqual(R.brilliantsOf({ moves, player: 'w', analysis: { ...analysis, evals: Array(10).fill(900) } }), []); // и так выигрывал
+  assert.deepEqual(R.brilliantsOf({ moves, player: 'w', analysis: null }), []);
+});
+
 test('материал: взятые фигуры и перевес', () => {
   const m = (moves) => L.material(L.replay(moves).fen());
   assert.deepEqual(m([]).w, { took: { p: 0, n: 0, b: 0, r: 0, q: 0 }, plus: 0 });

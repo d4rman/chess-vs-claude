@@ -113,6 +113,10 @@ export async function worldPlace(rating) {
 export async function gamesOf(uid, limit = 50) {
   return ok(await sb.from('games').select('*').eq('user_id', uid).order('played_at', { ascending: false }).limit(limit)).map(fromRow);
 }
+export async function gameOf(uid, id) {
+  const r = ok(await sb.from('games').select('*').eq('user_id', uid).eq('id', String(id)).maybeSingle());
+  return r && fromRow(r);
+}
 // Все свои партии с сервера, постранично (Supabase отдаёт не больше 1000 строк за запрос)
 export async function myGames() {
   need();

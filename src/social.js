@@ -60,6 +60,47 @@ function gamesList(el, games, meName) {
   }
 }
 
+// ---------- блестящие ходы ----------
+// list: [{id, d, o, p, s}] (p: полуход с 1); open(x) открывает партию на этом ходе
+function brillList(el, list, open) {
+  if (!list.length) { el.innerHTML = '<p class="muted small-text">Пока нет. Блестящий ход: жертва фигуры, которая работает.</p>'; return; }
+  el.innerHTML = '';
+  for (const x of list) {
+    const b = document.createElement('button');
+    b.className = 'person';
+    b.innerHTML = `<div class="grow"><div><b class="brill">!!</b> ${Math.ceil(x.p / 2)}${x.p % 2 ? '.' : '...'} ${esc(x.s)}</div>
+      <div class="tag">${esc(x.o)} · ${new Date(x.d).toLocaleDateString('ru-RU')}</div></div><span class="muted">›</span>`;
+    b.onclick = () => open(x);
+    el.appendChild(b);
+  }
+}
+
+// Свой профиль: список и разбор всех партий. Во время разбора обновляется только строка прогресса.
+let brillDone = -1;
+function renderBrill() {
+  const box = $('brill-box');
+  if (!box) return;
+  const bulk = D.bulk();
+  if (bulk && bulk.done === brillDone && $('brill-prog')) {
+    $('brill-prog').textContent = progText(bulk);
+    return;
+  }
+  brillDone = bulk ? bulk.done : -1;
+  const all = D.brilliants();
+  const todo = D.history().filter((h) => !h.analysis && h.moves?.length && h.player);
+  const mins = Math.max(1, Math.round(todo.reduce((s, h) => s + h.moves.length + 1, 0) * 0.45 / 60));
+  box.innerHTML = `<div class="section-title">Блестящие ходы: ${all.length}</div><div class="card">`
+    + (bulk ? `<p id="brill-prog" class="small-text">${progText(bulk)}</p><button id="brill-run" class="small" style="width:100%">Остановить</button>`
+      : todo.length ? `<p class="muted small-text">Без разбора ${todo.length} партий, это примерно ${mins} мин. Можно остановить и продолжить позже.</p>
+        <button id="brill-run" class="small primary" style="width:100%">Разобрать все партии</button>`
+      : '<p class="muted small-text">Все партии разобраны.</p>')
+    + '<div id="brill-list"></div></div>';
+  const run = $('brill-run');
+  if (run) run.onclick = () => { D.analyzeAll(renderBrill); renderBrill(); };
+  brillList($('brill-list'), all.slice(0, 20).map(({ h, ply, san }) => ({ h, d: h.date, o: h.opponent, p: ply, s: san })), (x) => D.openReview(x.h, null, x.p));
+}
+const progText = (b) => `Разбираю партии: ${b.done} из ${b.total}${b.n ? `, ход ${b.ply} из ${b.n}` : ''}`;
+
 // Награды за рейтинг и серии; got: Set id
 function awardsHtml(got) {
   let html = `<div class="section-title">Награды: ${got.size} из ${Aw.AWARDS.length}</div>`;
@@ -139,9 +180,11 @@ export function renderProfile() {
     name: cloud.me?.username || 'Вы',
     sub: cloud.me ? 'Профиль виден другим игрокам' : 'Без аккаунта: статистика только на этом устройстве',
     rows: S.rowsFromHistory(hist), puzzleRating: pz.rating, puzzlesSolved: pz.solved, ranked: D.rankedRating(), streak: D.streak(),
-  }) + weekHtml(hist) + D.rankedCard() + accountHtml() + awardsHtml(D.awards()) + openingStatsHtml(hist) + achHtml(D.achievements().ids, D.achievements().counts)
+  }) + weekHtml(hist) + '<div id="brill-box"></div>' + D.rankedCard() + accountHtml() + awardsHtml(D.awards()) + openingStatsHtml(hist) + achHtml(D.achievements().ids, D.achievements().counts)
     + '<div class="section-title">Последние партии</div><div id="my-games"></div>';
   gamesList($('my-games'), hist.filter((h) => h.moves?.length).slice(0, 30), null);
+  brillDone = -1;
+  renderBrill();
   wireAccount();
 }
 
@@ -301,7 +344,15 @@ export async function openPerson(p) {
   }[status];
   el.innerHTML = '<button class="link" id="pp-back">‹ Назад</button>'
     + profileHtml({ name: p.username, sub: status === 'friend' ? 'Ваш друг' : 'Игрок', rows, puzzleRating: p.puzzle_rating, puzzlesSolved: p.puzzles_solved, ranked: p.ranked_rating, streak: Aw.liveStreak(p.app_data?.streak || {}) })
+    + `<div class="section-title">Блестящие ходы: ${(p.app_data?.brill || []).length}</div><div class="card" id="pp-brill"></div>`
     + `<div class="row" id="pp-act">${btn}</div><div class="section-title">Партии</div><div id="pp-games"></div>`;
+  brillList($('pp-brill'), Array.isArray(p.app_data?.brill) ? p.app_data.brill : [], async (x) => {
+    try {
+      const g = games.find((h) => h.id === String(x.id)) || await cloud.gameOf(p.id, x.id);
+      if (g) D.openReview(g, p.username, x.p);
+      else alert('Партия видна только друзьям.');
+    } catch (e) { alert(e.message); }
+  });
   $('pp-back').onclick = () => D.showTab(back);
   $('pp-act').onclick = async (e) => {
     const act = e.target.closest('[data-act]')?.dataset.act;

@@ -243,7 +243,31 @@ export function buildReview(moves, positions) {
     const side = i % 2 === 0 ? 'w' : 'b';
     counts[side][c] = (counts[side][c] || 0) + 1;
   });
-  return { evals, cls, best, accuracy: gameAccuracy(evals), counts };
+  return { evals, cls, best, accuracy: gameAccuracy(evals), counts, v: 2 }; // v2: «Блестящий» по правилам chess.com
+}
+
+// Блестящие ходы игрока в разобранной партии: [{ply, san}], ply с 1. Разборы до v2 пересчитываем по сохранённым
+// оценкам; второй линии движка там нет, поэтому «и так выигрывал» проверяем по позиции до хода.
+export function brilliantsOf(h) {
+  const a = h?.analysis;
+  if (!a?.evals || !h.moves?.length || !h.player) return [];
+  const out = [];
+  const c = new Chess();
+  try {
+    for (let i = 0; i < h.moves.length; i++) {
+      const m = c.move(h.moves[i]);
+      if ((i % 2 === 0 ? 'w' : 'b') !== h.player) continue;
+      let ok = a.cls?.[i] === 'brilliant';
+      if (!ok && a.v !== 2 && a.cls?.[i] !== 'forced') {
+        const sign = h.player === 'w' ? 1 : -1;
+        const wb = winPct(sign * a.evals[i]);
+        const wa = winPct(sign * a.evals[i + 1]);
+        ok = (a.best?.[i] == null || wb - wa < 2) && wa >= 50 && wb < 95 && isSacrifice(c, m);
+      }
+      if (ok) out.push({ ply: i + 1, san: m.san });
+    }
+  } catch { /* битая запись партии */ }
+  return out;
 }
 
 function sanOf(fen, uci) {
