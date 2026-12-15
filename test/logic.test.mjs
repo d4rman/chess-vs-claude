@@ -100,6 +100,10 @@ test('блестящие ходы: пересчёт старых разборо�
   assert.deepEqual(R.brilliantsOf({ moves, player: 'w', analysis: { ...analysis, v: 2 } }), []); // v2: верим классам
   assert.deepEqual(R.brilliantsOf({ moves, player: 'w', analysis: { ...analysis, evals: Array(10).fill(900) } }), []); // и так выигрывал
   assert.deepEqual(R.brilliantsOf({ moves, player: 'w', analysis: null }), []);
+  const up = R.upgradeAnalysis(moves, analysis);
+  assert.equal(up.cls[8], 'brilliant');
+  assert.equal(up.counts.w.brilliant, 1);
+  assert.equal(up.v, 2);
 });
 
 test('материал: взятые фигуры и перевес', () => {

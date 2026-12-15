@@ -238,12 +238,24 @@ export function buildReview(moves, positions) {
     cls.push(c);
     best.push(isBest ? null : sanOf(fenBefore, p.uci));
   }
+  return { evals, cls, best, accuracy: gameAccuracy(evals), counts: countCls(cls), v: 2 }; // v2: «Блестящий» по правилам chess.com
+}
+
+function countCls(cls) {
   const counts = { w: {}, b: {} };
   cls.forEach((c, i) => {
     const side = i % 2 === 0 ? 'w' : 'b';
     counts[side][c] = (counts[side][c] || 0) + 1;
   });
-  return { evals, cls, best, accuracy: gameAccuracy(evals), counts, v: 2 }; // v2: «Блестящий» по правилам chess.com
+  return counts;
+}
+
+// Разбор до v2: дописываем «Блестящие» по новым правилам за обе стороны, чтобы их было видно в просмотре
+export function upgradeAnalysis(moves, a) {
+  if (!a?.evals || !a.cls || a.v === 2 || !moves?.length) return a;
+  const cls = [...a.cls];
+  for (const player of ['w', 'b']) for (const { ply } of brilliantsOf({ moves, player, analysis: a })) cls[ply - 1] = 'brilliant';
+  return { ...a, cls, counts: countCls(cls), v: 2 };
 }
 
 // Блестящие ходы игрока в разобранной партии: [{ply, san}], ply с 1. Разборы до v2 пересчитываем по сохранённым

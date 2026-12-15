@@ -1086,7 +1086,7 @@ function openReview(h, meName = null, ply = null) {
   const other = player === 'w' ? 'b' : 'w';
   const winner = h.outcome === 'draw' ? null : h.outcome === 'win' ? player : other;
   const date = new Date(h.date).toLocaleDateString('ru-RU');
-  review = { id: h.id, pgn: h.pgn, date: h.date, moves, player, analysis: h.analysis || null, result: { winner, reason: h.reason }, title: `${date}, ${h.opponent}`, opp: h.opponent, sub: [date, h.opening].filter(Boolean).join(' · '), me: meName };
+  review = { id: h.id, pgn: h.pgn, date: h.date, moves, player, analysis: R.upgradeAnalysis(moves, h.analysis) || null, result: { winner, reason: h.reason }, title: `${date}, ${h.opponent}`, opp: h.opponent, sub: [date, h.opening].filter(Boolean).join(' · '), me: meName };
   showTab(boardTab, false);
   viewPly = null;
   $('dlg-history').close();
