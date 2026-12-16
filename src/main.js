@@ -26,8 +26,6 @@ import * as cloud from './cloud.js';
 import { initSocial, renderProfile, renderFriends } from './social.js';
 import { initOpenings, showList as showOpenings, setProgress, learnOpening } from './openings-ui.js';
 import * as A from './achievements.js';
-import { initMods, showModMenu } from './mod-ui.js';
-import { initCoop, showCoopMenu } from './coop.js';
 
 const $ = (id) => document.getElementById(id);
 const K = { settings: 'chess.settings', game: 'chess.game', history: 'chess.history', puzzles: 'chess.puzzles', pzGame: 'chess.pzgame', ach: 'chess.ach', ranked: 'chess.ranked', streak: 'chess.streak', openings: 'chess.openings', equal: 'chess.equal', challenge: 'chess.challenge' };
@@ -40,11 +38,12 @@ localStorage.removeItem('chess.totals');
 const settings = {
   evalBar: true, sound: true,
   chesscomUser: '', mode: 'stockfish', sfLevel: 'medium', elo: 1800, color: 'w',
-  bot: DEFAULT_BOT, kind: 'play', train: 'italian', botOpenings: [], time: 'none', localW: '', localB: '', character: 'normal', premoves: true, liveAnalysis: true,
+  bot: DEFAULT_BOT, kind: 'play', train: 'italian', botOpenings: [], time: 'none', character: 'normal', premoves: true, liveAnalysis: true,
   theme: { preset: 'green', light: '#ebecd0', dark: '#739552' },
   pieces: 'cburnett',
   ...load(K.settings, {}),
 };
+if (['equal', 'local'].includes(settings.mode)) settings.mode = 'stockfish'; // режимы убраны
 if (settings.mode === 'claude') settings.mode = 'stockfish';
 let ranked = { ...Rk.newState(), ...load(K.ranked, {}) };
 let equal = load(K.equal, null) || Rk.newEqual(ranked.rating);
@@ -178,7 +177,7 @@ function render() {
   if (flip) cg.redrawAll(); // иначе после переворота стрелки рисуются со старыми координатами
 
   const puzzle = !review && g.mode === 'puzzle';
-  $('matchup').textContent = review ? review.opp : puzzle ? (g.kind === 'daily' ? 'Задача дня' : g.kind === 'mistake' ? 'Твоя ошибка' : `Задача, рейтинг ${g.rating}`) : local ? (side === 'w' ? 'Чёрные' : 'Белые') : opponentLabel(g);
+  $('matchup').textContent = review ? review.opp : puzzle ? (g.kind === 'mistake' ? 'Твоя ошибка' : `Задача, рейтинг ${g.rating}`) : local ? (side === 'w' ? 'Чёрные' : 'Белые') : opponentLabel(g);
   $('sub-top').textContent = review ? review.sub
     : puzzle ? (g.result ? '' : `Найдите ход за ${g.player === 'w' ? 'белых' : 'чёрных'}`)
     : local ? localOp(g, side === 'w' ? 'b' : 'w')
@@ -210,8 +209,6 @@ function render() {
   $('review-bar').hidden = !review;
   $('btn-review-analyze').hidden = !review || !!review.analysis;
   $('puzzle-bar').hidden = !puzzle;
-  if (!puzzle || g.kind !== 'daily') $('daily-board').hidden = true;
-  else if ($('daily-board').hidden) renderDaily();
   $('btn-pz-solution').disabled = !!g.result;
   $('btn-undo').disabled = !!review || puzzle || !!g.result || !!g.clock || !!g.ranked || undoneMoves(g).length === g.moves.length;
   $('btn-resign').disabled = !!review || puzzle || !!g.result || g.moves.length === 0;
@@ -730,7 +727,7 @@ function puzzleCheckDone(chess) {
   if (game.moves.length < game.solution.length && !chess.isCheckmate()) return;
   game.result = { winner: game.player, reason: game.failed ? 'Решено, но не с первой попытки' : 'Решено!' };
   if (!game.failed) rate(1);
-  if (game.kind) kindDone(game.kind === 'daily' || !game.failed); // в задаче дня ошибки считаются попытками
+  if (game.kind) kindDone(!game.failed);
   if (game.brill) { // блестящий ход больше не повторяем, даже если решён со второй попытки
     const st = load(K_BP, { solved: [] });
     if (!st.solved.includes(game.brill)) { st.solved.push(game.brill); save(K_BP, st); }
@@ -762,7 +759,6 @@ async function puzzleMove(m) {
     if (game !== g) return;
     if (ok) game.solution = [...game.solution.slice(0, n), P.uciOf(m)]; // свой путь: задача решена на этом ходе
   }
-  if (!ok && game.kind === 'daily') game.tries = (game.tries || 1) + 1;
   if (ok) {
     hint = null;
     hideError();
@@ -901,58 +897,10 @@ async function brillPuzzle(m) {
   };
 }
 
-// ---------- задача дня: одна на всех, результаты друзей ----------
-const K_DAILY = 'chess.daily';
-const dayUTC = () => new Date().toISOString().slice(0, 10);
-async function startDaily() {
-  try { puzzles ??= await (await fetch('./puzzles.json')).json(); } catch { return alert('Не удалось загрузить задачи. Проверь интернет.'); }
-  const day = dayUTC();
-  const i = P.dailyIndex(day, puzzles.length);
-  const [fen, line, rating] = puzzles[i];
-  boardTab = 'puzzle';
-  showTab('puzzle', false);
-  game = {
-    id: Date.now(), date: new Date().toISOString(), mode: 'puzzle', kind: 'daily', day, idx: i, fen, rating,
-    solution: line.split(' '), player: fen.split(' ')[1] === 'w' ? 'b' : 'w', started: Date.now(), tries: 1,
-    moves: [], comment: null, result: null, failed: false,
-  };
-  token++; busy = false; viewPly = null; hint = null;
-  hideError(); persist(); render(); renderDaily(); maybeAiTurn();
-}
 function kindDone(solved) {
-  if (game.kind === 'mistake') {
-    const st = load(K_MS, { solved: [] });
-    if (solved && !st.solved.includes(game.key)) { st.solved.push(game.key); save(K_MS, st); }
-    return;
-  }
-  const d = load(K_DAILY, {});
-  if (d.day === game.day) return renderDaily(); // засчитывается только первая попытка дня
-  const secs = Math.round((Date.now() - game.started) / 1000);
-  save(K_DAILY, { day: game.day, solved, tries: game.tries || 1, secs });
-  markActive();
-  if (cloud.me) cloud.saveDaily(game.day, solved, game.tries || 1, secs).then(renderDaily, renderDaily);
-  else renderDaily();
-}
-async function renderDaily() {
-  const el = $('daily-board');
-  el.hidden = game?.kind !== 'daily';
-  if (el.hidden) return;
-  const mine = load(K_DAILY, {});
-  const done = mine.day === game.day;
-  const fmt = (r) => r.solved ? `решил${r.tries > 1 ? `, попыток ${r.tries}` : ' с первой'} · ${Math.floor(r.secs / 60)}:${String(r.secs % 60).padStart(2, '0')}` : 'не решил';
-  el.innerHTML = `<b>Задача дня ${game.day.split('-').reverse().join('.')}</b><p class="muted small-text">${done ? 'Ты: ' + fmt(mine) : 'Реши, чтобы попасть в таблицу. Засчитывается первая попытка.'}</p><div id="daily-rows" class="small-text muted">${cloud.me ? 'Загружаю друзей…' : 'Войди в аккаунт, чтобы видеть результаты друзей.'}</div>`;
-  if (!cloud.me) return;
-  try {
-    const [rows, fr] = await Promise.all([cloud.dailyResults(game.day), cloud.friends()]);
-    const name = new Map(fr.map((p) => [p.id, p.username]));
-    name.set(cloud.me.id, cloud.me.username + ' (ты)');
-    rows.sort((a, b) => (b.solved - a.solved) || (a.tries - b.tries) || (a.secs - b.secs));
-    $('daily-rows').innerHTML = rows.length
-      ? rows.map((r, k) => `<div class="daily-row"><span>${k + 1}. ${esc(name.get(r.user_id) || 'игрок')}</span><span>${fmt(r)}</span></div>`).join('')
-      : 'Сегодня ещё никто из друзей не решал.';
-  } catch (e) {
-    $('daily-rows').textContent = 'Таблица недоступна: ' + e.message;
-  }
+  if (game.kind !== 'mistake') return;
+  const st = load(K_MS, { solved: [] });
+  if (solved && !st.solved.includes(game.key)) { st.solved.push(game.key); save(K_MS, st); }
 }
 $('btn-pz-solution').onclick = () => {
   if (game?.mode !== 'puzzle' || game.result) return;
@@ -1066,11 +1014,11 @@ function spinWheel() {
   };
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) done(); else setTimeout(done, 3700);
 }
-// Партия челленджа: цвет по дебюту, бот на твоём уровне («Ровня») идёт по линии дебюта, пока ты в теории
+// Партия челленджа: цвет по дебюту, бот на твоём уровне (рейтинговая) идёт по линии дебюта, пока ты в теории
 function startChallengeGame(op) {
   if (game && !game.result && game.moves.length && !confirm('Текущая партия не закончена. Начать партию челленджа?')) return;
   cg.cancelPremove();
-  const elo = equal.rating;
+  const elo = ranked.rating ?? equal.rating; // до калибровки: старый уровень «Ровни» (по умолчанию 1000)
   boardTab = 'game';
   showTab('game', false);
   game = {
@@ -1085,26 +1033,25 @@ function startChallengeGame(op) {
 // ---------- партия ----------
 function newGame() {
   cg.cancelPremove();
-  const isEqual = settings.mode === 'equal';
-  const isRanked = settings.mode === 'ranked' || isEqual;
+  const isRanked = settings.mode === 'ranked';
   const isTwin = settings.mode === 'twin';
   const twinLv = isTwin ? Twin.twinElo(V.counted(load(K.history, [])), ranked.rating) : null;
-  const oppElo = isEqual ? equal.rating : isRanked ? Rk.nextOpponent(ranked) : null;
+  const oppElo = isRanked ? Rk.nextOpponent(ranked) : null;
   const trainOp = settings.mode === 'stockfish' && settings.kind === 'train' ? openingOf(settings.train) : null;
-  const player = settings.mode === 'local' ? 'w' : isRanked ? (Math.random() < 0.5 ? 'w' : 'b') : trainOp ? trainOp.side : settings.color === 'r' ? (Math.random() < 0.5 ? 'w' : 'b') : settings.color;
+  const player = isRanked ? (Math.random() < 0.5 ? 'w' : 'b') : trainOp ? trainOp.side : settings.color === 'r' ? (Math.random() < 0.5 ? 'w' : 'b') : settings.color;
   game = {
     id: Date.now(),
     date: new Date().toISOString(),
     mode: isRanked || isTwin ? 'stockfish' : settings.mode,
-    ranked: isEqual ? { elo: oppElo, name: 'Ровня', placement: false, equal: true } : isRanked ? { elo: oppElo, name: Rk.randomName(), placement: ranked.rating == null } : null,
-    character: isEqual ? null : isRanked ? Object.keys(Ch.CHARACTERS)[Math.floor(Math.random() * 4)] : settings.mode === 'stockfish' ? settings.character : null,
+    ranked: isRanked ? { elo: oppElo, name: Rk.randomName(), placement: ranked.rating == null } : null,
+    character: isRanked ? Object.keys(Ch.CHARACTERS)[Math.floor(Math.random() * 4)] : settings.mode === 'stockfish' ? settings.character : null,
     twin: isTwin ? { elo: twinLv.elo, name: `${cloud.me?.username || 'Ты'} · двойник` } : null,
     botCfg: isRanked ? Rk.botFor(oppElo) : isTwin ? Rk.botFor(twinLv.elo) : null,
     elo: null,
     bot: settings.mode === 'stockfish' ? settings.bot : null,
     training: settings.mode === 'stockfish' && settings.kind === 'train' ? settings.train : null,
     botOpenings: settings.mode === 'stockfish' ? settings.botOpenings.slice() : [],
-    local: settings.mode === 'local' ? { w: settings.localW || null, b: settings.localB || null } : null,
+    local: null,
     clock: ['stockfish', 'local', 'ranked', 'twin', 'equal'].includes(settings.mode) ? Clock.makeClock(settings.time) : null,
     player,
     moves: [],
@@ -1462,8 +1409,8 @@ for (const k of ['light', 'dark']) {
 function renderNewGame() {
   for (const b of $('new-mode').children) b.classList.toggle('on', b.dataset.v === settings.mode);
   for (const b of $('new-color').children) b.classList.toggle('on', b.dataset.v === settings.color);
-  $('new-color').hidden = ['puzzle', 'local', 'ranked', 'equal'].includes(settings.mode);
-  $('new-ranked').hidden = !['ranked', 'equal'].includes(settings.mode);
+  $('new-color').hidden = ['puzzle', 'ranked'].includes(settings.mode);
+  $('new-ranked').hidden = settings.mode !== 'ranked';
   $('new-twin').hidden = settings.mode !== 'twin';
   if (settings.mode === 'twin') {
     const tb = twinBook();
@@ -1473,13 +1420,10 @@ function renderNewGame() {
       : 'Пока нет твоих партий: двойник будет играть только движком. Сыграй партии или импортируй их с chess.com.')
       + ` Дальше играет движок на твоём уровне: ≈ ${lv.elo} Elo (${lv.from}).`;
   }
-  $('new-ranked').textContent = settings.mode === 'equal'
-    ? `Твой рейтинг в «Ровне» ${equal.rating}. Бот играет ровно на ${equal.rating}: выиграл, и он станет сильнее, проиграл, слабее. Цвет случайный, без подсказок и отмены ходов.`
-    : ranked.rating == null
+  $('new-ranked').textContent = ranked.rating == null
     ? `Калибровка: сыграно ${ranked.placed} из ${Rk.PLACEMENT}. Первые ${Rk.PLACEMENT} партий определяют твой рейтинг, соперник подбирается по результатам. Цвет случайный, без подсказок и отмены ходов.`
     : `Твой рейтинг ${ranked.rating}, ${Rk.divisionOf(ranked.rating).label}. Соперник примерно твоего уровня. Характер бота и цвет случайные, без подсказок и отмены ходов. Если бросить партию, засчитается поражение.`;
-  $('new-local').hidden = settings.mode !== 'local';
-  $('new-time-wrap').hidden = !['stockfish', 'local', 'ranked', 'twin', 'equal'].includes(settings.mode);
+  $('new-time-wrap').hidden = !['stockfish', 'ranked', 'twin'].includes(settings.mode);
   $('new-pz').hidden = settings.mode !== 'puzzle';
   $('new-pz').textContent = `Задачи из базы Lichess, без ИИ. Ваш рейтинг: ${pz.rating}, решено ${pz.solved} из ${pz.solved + pz.failed}.`;
   $('new-sf').hidden = settings.mode !== 'stockfish';
@@ -1500,11 +1444,6 @@ function openNewGame() {
   fillSelect($('new-character'), Ch.CHARACTERS, settings.character);
   $('new-train').innerHTML = ['w', 'b'].map((side) => `<optgroup label="${side === 'w' ? 'За белых' : 'За чёрных'}">${OPENINGS.filter((o) => o.side === side).map((o) => `<option value="${o.id}">${o.name}</option>`).join('')}</optgroup>`).join('');
   $('new-train').value = settings.train;
-  for (const s of ['w', 'b']) {
-    $('new-local-' + s).innerHTML = '<option value="">Без подсказок</option>' + OPENINGS.filter((o) => o.side === s).map((o) => `<option value="${o.id}">${o.name}</option>`).join('');
-  }
-  $('new-local-w').value = settings.localW;
-  $('new-local-b').value = settings.localB;
   fillSelect($('new-time'), Clock.TIME_CONTROLS, settings.time);
   renderNewGame();
   $('dlg-new').showModal();
@@ -1513,8 +1452,6 @@ $('new-mode').onclick = (e) => { const v = e.target.closest('[data-v]')?.dataset
 $('new-color').onclick = (e) => { const v = e.target.closest('[data-v]')?.dataset.v; if (v) { settings.color = v; renderNewGame(); } };
 $('new-kind').onclick = (e) => { const v = e.target.closest('[data-v]')?.dataset.v; if (v) { settings.kind = v; renderNewGame(); } };
 $('new-train').onchange = (e) => { settings.train = e.target.value; renderNewGame(); };
-$('new-local-w').onchange = (e) => { settings.localW = e.target.value; };
-$('new-local-b').onchange = (e) => { settings.localB = e.target.value; };
 $('new-time').onchange = (e) => { settings.time = e.target.value; };
 $('new-character').onchange = (e) => { settings.character = e.target.value; renderNewGame(); };
 $('bot-list').onclick = (e) => { const v = e.target.closest('[data-bot]')?.dataset.bot; if (v) { settings.bot = v; renderNewGame(); } };
@@ -1738,7 +1675,7 @@ function showScreen(name) {
 
 // t: game | puzzle | profile | friends | more | person; load = подгрузить слот партии/задачи на доску
 function showTab(t, load = true) {
-  const tabOf = { person: 'friends', openings: 'more', opening: 'more', ranked: 'profile', home: 'game', mod: 'game', modmenu: 'game', coop: 'game', coopmenu: 'game', challenge: 'game' };
+  const tabOf = { person: 'friends', openings: 'more', opening: 'more', ranked: 'profile', home: 'game', challenge: 'game' };
   for (const b of $('tabs').children) b.classList.toggle('on', b.dataset.tab === (tabOf[t] || t));
   const board = t === 'game' || t === 'puzzle';
   showScreen(board ? 'game' : t);
@@ -1800,8 +1737,6 @@ async function syncHistory() {
 }
 
 initOpenings({ showTab, sound: () => settings.sound, changed: () => pushSync() });
-initMods({ showTab, engine, sound: () => settings.sound, feedback: moveFeedback, askPromotion, played: markActive });
-initCoop({ showTab, engine, sound: () => settings.sound, feedback: moveFeedback, askPromotion, played: markActive });
 $('btn-more-openings').onclick = showOpenings;
 $('btn-more-ranked').onclick = () => showTab('ranked');
 
@@ -1821,17 +1756,12 @@ function renderHome() {
     <div class="home-grid">
       <button data-go="ranked" class="home-wide"><span class="div-badge" style="--c:${d ? d.color : '#666'}">${d ? d.name[0] : '?'}</span>
         <span class="grow"><b>Рейтинговая</b><span>${d ? `${d.label} · ${ranked.rating}` : `калибровка ${ranked.placed} из ${Rk.PLACEMENT}`}</span></span></button>
-      <button data-go="equal"><b>Ровня</b><span>бот на твоём уровне · ${equal.rating}</span></button>
       <button data-go="stockfish"><b>С ботом</b><span>боты с характером, тренировка дебюта</span></button>
       <button data-go="twin"><b>Против себя</b><span>двойник из твоих партий</span></button>
-      <button data-go="local"><b>Вдвоём</b><span>на одном телефоне</span></button>
       <button data-go="puzzle"><b>Задачи</b><span>рейтинг ${pz.rating}</span></button>
       <button data-go="openings"><b>Дебюты</b><span>дебюты и гамбиты, тренировка</span></button>
-      <button data-go="daily"><b>Задача дня</b><span>${load(K_DAILY, {}).day === dayUTC() ? 'решена сегодня' : 'одна на всех, таблица друзей'}</span></button>
       <button data-go="mistakes"><b>Мои ошибки</b><span>позиции, где ты ошибся</span></button>
       <button data-go="challenge"><b>Челлендж</b><span>${challengeLine()}</span></button>
-      <button data-go="coop"><b>Вдвоём против бота</b><span>с другом по сети, выбираете ход вместе</span></button>
-      <button data-go="mod"><b>Мод со скиллами</b><span>портал, связь, обмен, возрождение</span></button>
     </div>`;
 }
 $('scr-home').onclick = (e) => {
@@ -1840,10 +1770,7 @@ $('scr-home').onclick = (e) => {
   if (v === 'continue') return showTab('game');
   if (v === 'puzzle') return showTab('puzzle');
   if (v === 'openings') return showOpenings();
-  if (v === 'daily') return startDaily();
   if (v === 'mistakes') return startMistake();
-  if (v === 'mod') return showModMenu();
-  if (v === 'coop') return showCoopMenu();
   if (v === 'challenge') return showChallenge();
   settings.mode = v;
   saveSettings();

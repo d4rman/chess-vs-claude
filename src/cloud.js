@@ -148,17 +148,6 @@ export function notify(gameId, reason = 'move') {
   sb.functions.invoke('notify', { body: { game_id: gameId, reason } }).catch(() => {});
 }
 
-// ---------- задача дня ----------
-export async function saveDaily(day, solved, tries, secs) {
-  need();
-  const { error } = await sb.from('daily_results').insert({ day, solved, tries: Math.min(Math.max(tries, 1), 50), secs: Math.min(Math.max(secs, 0), 86400) });
-  if (error && error.code !== '23505') fail(error); // 23505: уже записано сегодня
-}
-export async function dailyResults(day) {
-  need();
-  return ok(await sb.from('daily_results').select('*').eq('day', day));
-}
-
 // ---------- люди и друзья ----------
 export async function search(q) {
   q = q.trim();
@@ -196,32 +185,4 @@ export async function acceptFriend(uid) {
 export async function removeFriend(uid) {
   need();
   ok(await sb.from('friendships').delete().or(`and(requester.eq.${me.id},addressee.eq.${uid}),and(requester.eq.${uid},addressee.eq.${me.id})`));
-}
-
-// ---------- модовый режим по сети: таблица из supabase/mods.sql ----------
-// shortcut: состояние партии считает клиент, сервер проверяет только участников; для игры с друзьями хватает
-export async function modInvite(friendId, myColor, state) {
-  need();
-  const [white, black] = myColor === 'w' ? [me.id, friendId] : [friendId, me.id];
-  return ok(await sb.from('mod_games').insert({ white, black, created_by: me.id, state }).select().single());
-}
-export async function modGames() {
-  need();
-  return ok(await sb.from('mod_games').select('*').in('status', ['invite', 'active']).order('updated_at', { ascending: false }).limit(20));
-}
-export async function modGame(id) {
-  return ok(await sb.from('mod_games').select('*').eq('id', id).single());
-}
-export async function modRespond(id, accept) {
-  need();
-  ok(await sb.from('mod_games').update({ status: accept ? 'active' : 'declined', updated_at: new Date().toISOString() }).eq('id', id).eq('status', 'invite'));
-}
-// Ход проходит, только если версия не изменилась: иначе соперник успел раньше
-export async function modSave(id, version, state) {
-  need();
-  const rows = ok(await sb.from('mod_games')
-    .update({ state, version: version + 1, status: state.result ? 'done' : 'active', updated_at: new Date().toISOString() })
-    .eq('id', id).eq('version', version).select());
-  if (!rows.length) throw new Error('Позиция изменилась, обновляю.');
-  return rows[0];
 }

@@ -495,14 +495,6 @@ test('синхронизация: настройки берутся более �
   assert.equal(Sy.mergeAll({ settings: a }, {}).settings, a);
 });
 
-test('задача дня: номер зависит только от даты', async () => {
-  const Pz = await import('../src/puzzles.js');
-  const a = Pz.dailyIndex('2026-12-09', 5000);
-  assert.equal(a, Pz.dailyIndex('2026-12-09', 5000));
-  assert.ok(a >= 0 && a < 5000);
-  assert.notEqual(a, Pz.dailyIndex('2026-12-10', 5000));
-});
-
 test('статистика недели', async () => {
   const St = await import('../src/stats.js');
   const now = Date.parse('2026-12-10T12:00:00Z');
@@ -518,25 +510,6 @@ test('статистика недели', async () => {
   assert.equal(w.acc, 90);
   assert.equal(w.blunders, 2);
   assert.deepEqual(w.best, { id: 'italian', n: 1, pts: 1 });
-});
-
-test('вдвоём против бота: совпадение, расхождение, бот', async () => {
-  const C = await import('../src/coop-logic.js');
-  let s = C.newCoop('gena', 'w');
-  s = C.propose(s, 'a', 'e4');
-  assert.deepEqual(s.moves, []);
-  assert.equal(C.needsMe(s, 'b'), true);
-  assert.equal(C.needsMe(s, 'a'), false);
-  s = C.propose(s, 'b', 'e3');
-  assert.equal(C.acceptPartner(s, 'a').moves[0], 'e3');
-  s = C.propose(s, 'b', 'e4'); // друг передумал и совпал
-  assert.deepEqual(s.moves, ['e4']);
-  assert.deepEqual(s.props, {});
-  assert.equal(C.propose(s, 'a', 'e5'), null); // ход бота
-  s = C.botMove(s, 'e7e5');
-  assert.deepEqual(s.moves, ['e4', 'e5']);
-  assert.equal(C.botMove(s, 'd2d4'), null);
-  assert.equal(C.resign(s).result.winner, 'b');
 });
 
 test('ровня: бот на твоём рейтинге, победа +, поражение -', async () => {
