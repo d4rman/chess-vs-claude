@@ -1,6 +1,7 @@
 // Двое против бота по сети: оба предлагают ход, совпали — ход сделан, разошлись — договариваетесь в чате.
 // Партия хранится в mod_games (supabase/mods.sql), state.kind = 'coop'.
 import { Chessground } from 'chessground';
+import { freshBounds } from './cgbounds.js';
 import { Chess } from 'chess.js';
 import { BOTS, DEFAULT_BOT } from './config.js';
 import * as cloud from './cloud.js';
@@ -96,6 +97,7 @@ async function open(id) {
   cur = { id, version: row.version, status: row.status, st: row.state, friend, other };
   D.showTab('coop');
   if (!cg) {
+    freshBounds($('coop-board'), () => cg);
     cg = Chessground($('coop-board'), {
       coordinates: true, autoCastle: true, animation: { duration: 200 },
       highlight: { lastMove: true, check: true },

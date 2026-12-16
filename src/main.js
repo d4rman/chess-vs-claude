@@ -3,6 +3,7 @@ import 'chessground/assets/chessground.brown.css';
 import 'chessground/assets/chessground.cburnett.css';
 import './style.css';
 import { Chessground } from 'chessground';
+import { freshBounds } from './cgbounds.js';
 import { Chess } from 'chess.js';
 import { SF_LEVELS, BOTS, DEFAULT_BOT, BOARD_THEMES, PIECE_SETS, ENGINE_URL, EVAL_MOVETIME, ANALYSIS_MOVETIME } from './config.js';
 import { OPENINGS } from './openings.js';
@@ -15,6 +16,7 @@ import * as Aw from './awards.js';
 import * as Sync from './sync.js';
 import * as L from './logic.js';
 import * as R from './review.js';
+import * as V from './void.js';
 import { Engine } from './engine.js';
 import { moveFeedback, unlockAudio } from './feedback.js';
 import * as P from './puzzles.js';
@@ -102,6 +104,7 @@ const localOp = (g, s) => (g.local?.[s] ? `подсказки: ${openingOf(g.loc
 const randomMove = (chess) => { const m = chess.moves(); return m[Math.floor(Math.random() * m.length)]; };
 
 // ---------- доска ----------
+freshBounds($('board'), () => cg);
 const cg = Chessground($('board'), {
   coordinates: true,
   autoCastle: true,
@@ -648,7 +651,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Книга двойника пересобирается, только когда меняется история
 let twinCache = null;
 function twinBook() {
-  const h = load(K.history, []);
+  const h = V.counted(load(K.history, []));
   const sig = h.length + ':' + (h[0]?.id ?? '');
   if (twinCache?.sig !== sig) twinCache = { sig, ...Twin.buildBook(h) };
   return twinCache;
@@ -982,7 +985,7 @@ function newGame() {
   const isEqual = settings.mode === 'equal';
   const isRanked = settings.mode === 'ranked' || isEqual;
   const isTwin = settings.mode === 'twin';
-  const twinLv = isTwin ? Twin.twinElo(load(K.history, []), ranked.rating) : null;
+  const twinLv = isTwin ? Twin.twinElo(V.counted(load(K.history, [])), ranked.rating) : null;
   const oppElo = isEqual ? equal.rating : isRanked ? Rk.nextOpponent(ranked) : null;
   const trainOp = settings.mode === 'stockfish' && settings.kind === 'train' ? openingOf(settings.train) : null;
   const player = settings.mode === 'local' ? 'w' : isRanked ? (Math.random() < 0.5 ? 'w' : 'b') : trainOp ? trainOp.side : settings.color === 'r' ? (Math.random() < 0.5 ? 'w' : 'b') : settings.color;
@@ -1062,7 +1065,7 @@ function markActive() {
   save(K.streak, streak);
   pushSync();
 }
-const awardsNow = () => Aw.earned(Aw.awardStats(load(K.history, []), ranked.peak, streak));
+const awardsNow = () => Aw.earned(Aw.awardStats(V.counted(load(K.history, [])), ranked.peak, streak));
 
 function finish() {
   if (!game.recorded) {
@@ -1083,12 +1086,14 @@ function finish() {
       save(K.equal, equal);
       pushSync();
       game.rankedResult = { equal: true, before, after: equal.rating };
+      entry.elo = equal.rating - before; // для отката, если партию не засчитают
     } else if (game.ranked) {
       ranked = Rk.applyResult(ranked, game.ranked.elo, { win: 1, draw: 0.5, loss: 0 }[outcome(game)]);
       save(K.ranked, ranked);
       cloud.saveRanked(ranked.rating).catch(() => {});
       pushSync();
       game.rankedResult = { ...ranked.log[0], placed: ranked.placed, rating: ranked.rating };
+      entry.elo = ranked.log[0].after - ranked.log[0].before;
     }
     game.newAch = A.countsForAchievements(entry) ? A.openingsIn(entry.moves, entry.player).filter((id) => !achStore[id]) : [];
     save(K.history, hist.slice(0, 300));
@@ -1310,7 +1315,7 @@ function renderNewGame() {
   $('new-twin').hidden = settings.mode !== 'twin';
   if (settings.mode === 'twin') {
     const tb = twinBook();
-    const lv = Twin.twinElo(load(K.history, []), ranked.rating);
+    const lv = Twin.twinElo(V.counted(load(K.history, [])), ranked.rating);
     $('new-twin').textContent = (tb.games
       ? `Двойник изучил ${tb.games} твоих партий (${tb.positions} позиций): играет твоими ходами, пока партия идёт по знакомым позициям.`
       : 'Пока нет твоих партий: двойник будет играть только движком. Сыграй партии или импортируй их с chess.com.')
@@ -1420,7 +1425,7 @@ function renderHistory(page = 0) {
   const pages = Math.max(1, Math.ceil(hist.length / HIST_PAGE));
   histPage = Math.min(Math.max(0, page), pages - 1);
   const groups = new Map();
-  for (const h of hist) {
+  for (const h of V.counted(hist)) {
     const key = (h.mode === 'claude' ? 'Claude · ' : h.mode === 'import' ? '' : 'Stockfish · ') + h.group;
     const s = groups.get(key) || { win: 0, loss: 0, draw: 0 };
     s[h.outcome]++;
@@ -1438,19 +1443,34 @@ function renderHistory(page = 0) {
     const d = document.createElement('div');
     d.className = 'game-item';
     const res = { win: 'Победа', loss: 'Поражение', draw: 'Ничья' }[h.outcome];
+    d.classList.toggle('void', !!h.void);
     d.innerHTML = `<div>${new Date(h.date).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' })} · ${h.opponent}</div>
-      <div><b class="res-${h.outcome}">${res}</b> <span class="muted">(${h.reason})</span></div>
+      <div><b class="res-${h.outcome}">${res}</b> <span class="muted">(${h.reason})</span>${h.void ? ' <span class="void-tag">не засчитано (технический сбой)</span>' : ''}</div>
       <div class="acc-line">${R.playedLine(h) ? 'Ты: ' + R.playedLine(h) : '<span class="muted">без разбора</span>'}</div>
-      <div class="row"><button class="small">Открыть</button><button class="small">Скопировать PGN</button></div>`;
-    const [openBtn, copyBtn] = d.querySelectorAll('button');
+      <div class="row"><button class="small">Открыть</button><button class="small">Скопировать PGN</button><button class="small">${h.void ? 'Вернуть в зачёт' : 'Не засчитать'}</button></div>`;
+    const [openBtn, copyBtn, voidBtn] = d.querySelectorAll('button');
     openBtn.onclick = () => openReview(h);
     copyBtn.onclick = (e) => copyText(h.pgn, e.target);
+    voidBtn.onclick = () => setVoid(h);
     list.appendChild(d);
   }
   $('hist-pager').hidden = pages < 2;
   $('hist-page').textContent = `${histPage + 1} / ${pages}`;
   $('hist-prev').disabled = histPage === 0;
   $('hist-next').disabled = histPage >= pages - 1;
+}
+// «Не засчитать» / «Вернуть в зачёт»: пометка партии и откат её Эло
+function setVoid(h) {
+  if (!h.void && !confirm('Не засчитывать эту партию? Она останется в истории, но уйдёт из статистики, наград и двойника, а изменение рейтинга за неё откатится.')) return;
+  const r = V.toggleVoid(load(K.history, []), h.id, ranked, equal);
+  if (!r) return;
+  save(K.history, r.hist);
+  if (r.ranked !== ranked) { ranked = r.ranked; save(K.ranked, ranked); cloud.saveRanked(ranked.rating).catch(() => {}); }
+  if (r.equal !== equal) { equal = r.equal; save(K.equal, equal); }
+  twinCache = null;
+  pushSync();
+  if (cloud.me) cloud.saveVoid(h.id, !h.void).catch((e) => console.warn('Пометка партии на сервере:', e.message));
+  renderHistory(histPage);
 }
 const histGo = (d) => { renderHistory(histPage + d); $('history-list').scrollIntoView({ block: 'start' }); };
 $('hist-prev').onclick = () => histGo(-1);

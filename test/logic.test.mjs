@@ -549,3 +549,60 @@ test('ровня: бот на твоём рейтинге, победа +, по�
   assert.equal(s.rating, 1000);
   assert.equal(Rk.newEqual(1500).rating, 1500);
 });
+
+test('не засчитано: откат Эло рейтинговой по ranked.log', async () => {
+  const V = await import('../src/void.js');
+  const Rk = await import('../src/ranked.js');
+  let ranked = { ...Rk.newState(), rating: 1200, placed: 5, n: 10 };
+  const hist = [];
+  for (const [i, out] of ['loss', 'loss', 'win'].entries()) { // старые партии: без h.elo
+    ranked = Rk.applyResult(ranked, 1200, { win: 1, loss: 0 }[out]);
+    hist.unshift({ id: 'r' + i, group: V.RANKED, outcome: out });
+  }
+  hist.splice(1, 0, { id: 'bot', group: 'Stockfish', outcome: 'loss' }); // нерейтинговая между ними
+  const r1 = ranked.rating;
+  // вторая сверху рейтинговая партия = log[1]
+  const d = V.eloDelta(hist, hist[2], ranked, null);
+  assert.equal(d, ranked.log[1].after - ranked.log[1].before);
+  assert.ok(d < 0);
+  const t = V.toggleVoid(hist, 'r1', ranked, null);
+  assert.equal(t.ranked.rating, r1 - d);
+  assert.equal(t.ranked.n, ranked.n); // n не уменьшаем
+  assert.equal(t.hist.find((h) => h.id === 'r1').void, true);
+  assert.equal(V.counted(t.hist).length, 3);
+  // вернуть в зачёт: тот же сдвиг обратно
+  const back = V.toggleVoid(t.hist, 'r1', t.ranked, null);
+  assert.equal(back.ranked.rating, r1);
+  assert.equal(back.hist.find((h) => h.id === 'r1').void, false);
+  // нерейтинговая партия рейтинг не трогает
+  assert.equal(V.toggleVoid(hist, 'bot', ranked, null).ranked, ranked);
+});
+
+test('не засчитано: «Ровня» по формуле и h.elo у новых партий', async () => {
+  const V = await import('../src/void.js');
+  const Rk = await import('../src/ranked.js');
+  let equal = Rk.newEqual(1000);
+  const hist = [];
+  for (let i = 0; i < 12; i++) {
+    equal = Rk.applyEqual(equal, 0);
+    hist.unshift({ id: 'e' + i, group: V.EQUAL, outcome: 'loss' });
+  }
+  assert.equal(V.eloDelta(hist, hist[0], null, equal), -16); // 12-я партия: K = 32
+  assert.equal(V.eloDelta(hist, hist[11], null, equal), -24); // первая: K = 48
+  const t = V.toggleVoid(hist, 'e11', null, equal);
+  assert.equal(t.equal.rating, equal.rating + 16);
+  assert.equal(t.equal.n, 12);
+  assert.equal(t.equal.adj, 1);
+  assert.equal(V.eloDelta(hist, { id: 'x', group: V.EQUAL, outcome: 'win', elo: 7 }, null, equal), 7);
+});
+
+test('синхронизация: при равном числе партий побеждает откат (adj)', async () => {
+  const S = await import('../src/sync.js');
+  const local = { rating: 1100, n: 20, adj: 1 };
+  const remote = { rating: 1050, n: 20 };
+  assert.equal(S.mergeRanked(local, remote), local);
+  assert.equal(S.mergeRanked(remote, local), local);
+  assert.equal(S.mergeRanked(local, { rating: 1000, n: 21 }).n, 21); // новая партия важнее
+  const m = S.mergeAll({ equal: { rating: 900, n: 5, adj: 2 } }, { equal: { rating: 870, n: 5 } });
+  assert.equal(m.equal.rating, 900);
+});

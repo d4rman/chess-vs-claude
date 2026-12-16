@@ -2,7 +2,9 @@
 // data = {ranked, openings, ach, streak}
 
 const games = (r) => (r ? r.n ?? ((r.placed || 0) + (r.log?.length || 0)) : -1);
-export const mergeRanked = (a, b) => (games(b) > games(a) ? b : a);
+// при равном числе партий побеждает рейтинг с большим adj (откат незасчитанных партий)
+const newer = (a, b, n) => n(b) > n(a) || (n(b) === n(a) && (b?.adj || 0) > (a?.adj || 0));
+export const mergeRanked = (a, b) => (newer(a, b, games) ? b : a);
 
 // прогресс дебютов: id -> {learned, best}
 export function mergeOpenings(a = {}, b = {}) {
@@ -47,7 +49,7 @@ export function mergeAll(local, remote = {}) {
     openings: mergeOpenings(local.openings, remote.openings),
     ach: mergeAch(local.ach, remote.ach),
     streak: mergeStreak(local.streak, remote.streak),
-    equal: (remote.equal?.n || 0) > (local.equal?.n || 0) ? remote.equal : local.equal, // «Ровня»: где больше партий
+    equal: newer(local.equal, remote.equal, (e) => e?.n || 0) ? remote.equal : local.equal, // «Ровня»: где больше партий
     brill: local.brill, // считается из истории, на пустом устройстве уже взят из аккаунта
   };
 }

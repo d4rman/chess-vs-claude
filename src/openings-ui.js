@@ -1,5 +1,6 @@
 // Экран «Дебюты»: список, просмотр варианта с пояснениями, тренировка (игрок вводит ходы своей стороны)
 import { Chessground } from 'chessground';
+import { freshBounds } from './cgbounds.js';
 import { Chess } from 'chess.js';
 import { OPENINGS } from './openings.js';
 import { moveFeedback } from './feedback.js';
@@ -69,6 +70,7 @@ function openOpening(o) {
   $('op-name').textContent = o.name;
   $('op-about').textContent = o.about;
   if (!cg) {
+    freshBounds($('op-board'), () => cg);
     cg = Chessground($('op-board'), {
       coordinates: true,
       animation: { duration: 250 },

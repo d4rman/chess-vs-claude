@@ -1,5 +1,6 @@
 // Экран модового режима: доска со скиллами, игра с ботом, вдвоём и с другом по сети
 import { Chessground } from 'chessground';
+import { freshBounds } from './cgbounds.js';
 import { Chess } from 'chess.js';
 import { BOTS, DEFAULT_BOT } from './config.js';
 import * as M from './mods.js';
@@ -128,6 +129,7 @@ function openBoard() {
   token++;
   D.showTab('mod');
   if (!cg) {
+    freshBounds($('mod-board'), () => cg);
     cg = Chessground($('mod-board'), {
       coordinates: true,
       autoCastle: true,

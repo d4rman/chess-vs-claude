@@ -74,7 +74,15 @@ const row = (h) => ({
 export const fromRow = (r) => ({
   id: r.id, date: r.played_at, mode: r.mode, opponent: r.opponent, group: r.grp, outcome: r.outcome,
   reason: r.reason, player: r.player, moves: r.moves, analysis: r.analysis, opening: r.opening, training: r.training || null, pgn: '',
+  void: !!r.voided,
 });
+
+// Пометка «не засчитано» отдельным запросом: колонка voided есть только после supabase/v4.sql,
+// а общая выгрузка партий не должна ломаться без миграции
+export async function saveVoid(id, voided) {
+  need();
+  ok(await sb.from('games').update({ voided }).eq('user_id', me.id).eq('id', String(id)));
+}
 
 // Загружает партии с флагом !synced; возвращает число загруженных
 export async function uploadGames(list) {

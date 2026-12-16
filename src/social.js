@@ -7,6 +7,7 @@ import { divisionOf } from './ranked.js';
 const rankText = (r) => (r == null ? 'нет' : `${r} · ${divisionOf(r).label}`);
 import { ACHIEVEMENTS, unlocked, mainOpening } from './achievements.js';
 import * as Aw from './awards.js';
+import { counted } from './void.js';
 
 const $ = (id) => document.getElementById(id);
 // Всё, что пришло с сервера или из PGN, экранируем: чужие строки не должны стать HTML
@@ -54,7 +55,7 @@ function gamesList(el, games, meName) {
     const b = document.createElement('button');
     b.className = 'person';
     b.innerHTML = `<div class="grow"><div><b class="res-${esc(h.outcome)}">${RES[h.outcome] || ''}</b> · ${esc(h.opponent)}</div>
-      <div class="tag">${new Date(h.date).toLocaleDateString('ru-RU')} · ${esc(h.reason)}${R.playedLine(h) ? ' · ' + R.playedLine(h) : h.analysis ? ' · есть разбор' : ''}</div></div><span class="muted">›</span>`;
+      <div class="tag">${h.void ? 'не засчитано · ' : ''}${new Date(h.date).toLocaleDateString('ru-RU')} · ${esc(h.reason)}${R.playedLine(h) ? ' · ' + R.playedLine(h) : h.analysis ? ' · есть разбор' : ''}</div></div><span class="muted">›</span>`;
     b.onclick = () => D.openReview(h, meName);
     el.appendChild(b);
   }
@@ -179,8 +180,8 @@ export function renderProfile() {
   el.innerHTML = profileHtml({
     name: cloud.me?.username || 'Вы',
     sub: cloud.me ? 'Профиль виден другим игрокам' : 'Без аккаунта: статистика только на этом устройстве',
-    rows: S.rowsFromHistory(hist), puzzleRating: pz.rating, puzzlesSolved: pz.solved, ranked: D.rankedRating(), streak: D.streak(),
-  }) + weekHtml(hist) + '<div id="brill-box"></div>' + D.rankedCard() + accountHtml() + awardsHtml(D.awards()) + openingStatsHtml(hist) + achHtml(D.achievements().ids, D.achievements().counts)
+    rows: S.rowsFromHistory(counted(hist)), puzzleRating: pz.rating, puzzlesSolved: pz.solved, ranked: D.rankedRating(), streak: D.streak(),
+  }) + weekHtml(counted(hist)) + '<div id="brill-box"></div>' + D.rankedCard() + accountHtml() + awardsHtml(D.awards()) + openingStatsHtml(counted(hist)) + achHtml(D.achievements().ids, D.achievements().counts)
     + '<div class="section-title">Последние партии</div><div id="my-games"></div>';
   gamesList($('my-games'), hist.filter((h) => h.moves?.length).slice(0, 30), null);
   brillDone = -1;
@@ -363,7 +364,7 @@ export async function openPerson(p) {
   if (status === 'friend') {
     gamesList($('pp-games'), games, p.username);
     const u = unlocked(games);
-    el.insertAdjacentHTML('beforeend', awardsHtml(Aw.earned(Aw.awardStats(games, p.app_data?.ranked?.peak, p.app_data?.streak))) + openingStatsHtml(games));
+    el.insertAdjacentHTML('beforeend', awardsHtml(Aw.earned(Aw.awardStats(counted(games), p.app_data?.ranked?.peak, p.app_data?.streak))) + openingStatsHtml(counted(games)));
     el.insertAdjacentHTML('beforeend', achHtml(new Set(u.keys()), u, 'Считаются последние 50 партий.'));
   }
   else $('pp-games').innerHTML = '<p class="muted">Партии видны только друзьям.</p>';
