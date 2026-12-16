@@ -443,3 +443,8 @@ input, textarea, [contenteditable] { -webkit-user-select: text; user-select: tex
 
 .game-item.void { opacity: .6; }
 .void-tag { color: var(--muted); font-size: 12px; border: 1px solid currentColor; border-radius: 4px; padding: 0 4px; }
+
+.wheel { position: relative; max-width: 340px; margin: 12px auto; }
+.wheel #ch-wheel { border-radius: 50%; overflow: hidden; }
+.wheel-arrow { position: absolute; left: 50%; top: -6px; transform: translateX(-50%); width: 0; height: 0; border: 12px solid transparent; border-top: 22px solid #fff; z-index: 1; filter: drop-shadow(0 1px 2px #000); }
+.home-grid [data-go="challenge"] { --c: #e6b93e; }

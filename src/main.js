@@ -17,6 +17,7 @@ import * as Sync from './sync.js';
 import * as L from './logic.js';
 import * as R from './review.js';
 import * as V from './void.js';
+import * as Cg from './challenge.js';
 import { Engine } from './engine.js';
 import { moveFeedback, unlockAudio } from './feedback.js';
 import * as P from './puzzles.js';
@@ -29,7 +30,7 @@ import { initMods, showModMenu } from './mod-ui.js';
 import { initCoop, showCoopMenu } from './coop.js';
 
 const $ = (id) => document.getElementById(id);
-const K = { settings: 'chess.settings', game: 'chess.game', history: 'chess.history', puzzles: 'chess.puzzles', pzGame: 'chess.pzgame', ach: 'chess.ach', ranked: 'chess.ranked', streak: 'chess.streak', openings: 'chess.openings', equal: 'chess.equal' };
+const K = { settings: 'chess.settings', game: 'chess.game', history: 'chess.history', puzzles: 'chess.puzzles', pzGame: 'chess.pzgame', ach: 'chess.ach', ranked: 'chess.ranked', streak: 'chess.streak', openings: 'chess.openings', equal: 'chess.equal', challenge: 'chess.challenge' };
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 
@@ -95,6 +96,7 @@ const opponentLabel = (g) => g.mode === 'local' ? 'Партия вдвоём' : 
   ? 'Claude' // старые партии из истории
   : g.ranked ? `${g.ranked.name} (${g.ranked.elo})`
   : g.twin ? `${g.twin.name} (${g.twin.elo})`
+  : g.challenge ? `Челлендж · бот (${g.challenge.elo})`
   : g.bot ? `${BOTS[g.bot].name} (${BOTS[g.bot].elo})`
   : `Stockfish ${g.level === 'elo' ? 'Elo ' + g.elo : SF_LEVELS[g.level].label}`;
 const openingOf = (id) => OPENINGS.find((o) => o.id === id);
@@ -979,6 +981,70 @@ async function coachTip() {
   render();
 }
 
+// ---------- челлендж: колесо дебютов и N партий подряд одним дебютом ----------
+let wheel = null;
+function challengeLine() {
+  const ch = load(K.challenge, null);
+  if (!ch || ch.finished) return 'колесо дебютов, 5–15 партий одним дебютом';
+  return `${openingOf(ch.op)?.name || ''} · ${Cg.doneCount(ch)} из ${ch.total}`;
+}
+function showChallenge() {
+  showTab('challenge');
+  const el = $('scr-challenge');
+  const ch = load(K.challenge, null);
+  const op = ch && openingOf(ch.op);
+  const head = '<button class="link" id="ch-back">‹ Главная</button><h1>Челлендж</h1>';
+  if (!op || ch.finished) {
+    wheel = Cg.wheelOf(OPENINGS);
+    el.innerHTML = head + `<p class="muted small-text">Крути колесо. Выпавший дебют нужно сыграть от ${Cg.MIN_GAMES} до ${Cg.MAX_GAMES} партий подряд, цвет задаёт дебют. Партия засчитывается, если ты сыграл свои первые ${Cg.NEED_OWN} хода по теории и партия не короче ${Cg.MIN_PLIES / 2} ходов (кроме мата).</p>
+      ${ch?.finished ? `<p class="small-text">Прошлый челлендж «${esc(op?.name || '')}» пройден: ${Cg.doneCount(ch)} из ${ch.total}.</p>` : ''}
+      <div class="wheel"><div class="wheel-arrow"></div><div id="ch-wheel">${Cg.wheelSvg(wheel)}</div></div>
+      <button id="ch-spin" class="primary" style="width:100%">Крутить</button>`;
+    $('ch-spin').onclick = spinWheel;
+  } else {
+    const rows = ch.games.map((g, i) => `<div class="small-text">${i + 1}. <b class="res-${g.outcome}">${{ win: 'Победа', loss: 'Поражение', draw: 'Ничья' }[g.outcome]}</b> · ${g.counted ? 'засчитана' : `<span class="muted">не засчитана: ${esc(g.why)}</span>`}</div>`).join('');
+    el.innerHTML = head + `<div class="card"><b>${esc(op.name)}</b> · ${op.side === 'w' ? 'белыми' : 'чёрными'}
+      <p class="muted small-text">${esc(op.about)}</p>
+      <p class="small-text">Теория: ${esc(op.moves)}</p>
+      <div class="wl"><i style="width:${(Cg.doneCount(ch) / ch.total) * 100}%;background:var(--accent)"></i></div>
+      <p class="small-text">Засчитано ${Cg.doneCount(ch)} из ${ch.total}</p>${rows}</div>
+      <button id="ch-play" class="primary" style="width:100%">Играть партию ${Cg.doneCount(ch) + 1} из ${ch.total}</button>
+      <button id="ch-drop" class="small" style="width:100%;margin-top:8px">Бросить челлендж</button>`;
+    $('ch-play').onclick = () => startChallengeGame(op);
+    $('ch-drop').onclick = () => { if (confirm('Бросить челлендж? Прогресс по нему пропадёт.')) { save(K.challenge, null); showChallenge(); } };
+  }
+  $('ch-back').onclick = () => showTab('home');
+}
+function spinWheel() {
+  const ch = Cg.spin(wheel);
+  $('ch-spin').disabled = true;
+  const svg = $('ch-wheel');
+  svg.style.transition = 'transform 3.5s cubic-bezier(.17,.67,.2,1)';
+  svg.style.transform = `rotate(${Cg.landAngle(ch.idx, wheel.length)}deg)`;
+  const done = () => {
+    save(K.challenge, ch);
+    const op = openingOf(ch.op);
+    alert(`Выпало: ${op.name} (${op.side === 'w' ? 'белыми' : 'чёрными'}). Сыграй им ${ch.total} партий.`);
+    showChallenge();
+  };
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) done(); else setTimeout(done, 3700);
+}
+// Партия челленджа: цвет по дебюту, бот на твоём уровне («Ровня») идёт по линии дебюта, пока ты в теории
+function startChallengeGame(op) {
+  if (game && !game.result && game.moves.length && !confirm('Текущая партия не закончена. Начать партию челленджа?')) return;
+  cg.cancelPremove();
+  const elo = equal.rating;
+  boardTab = 'game';
+  showTab('game', false);
+  game = {
+    id: Date.now(), date: new Date().toISOString(), mode: 'stockfish', ranked: null, character: null, twin: null,
+    botCfg: Rk.botFor(elo), elo: null, bot: null, training: null, botOpenings: [op.id], local: null, clock: null,
+    challenge: { op: op.id, elo }, player: op.side, moves: [], comment: { text: `Челлендж: ${op.name}. Играй по теории: ${op.moves.split(' ').slice(0, 6).join(' ')}…`, tip: true }, result: null,
+  };
+  token++; busy = false; viewPly = null; barCp = 0;
+  hideError(); persist(); render(); updateEval(); maybeAiTurn();
+}
+
 // ---------- партия ----------
 function newGame() {
   cg.cancelPremove();
@@ -1073,7 +1139,7 @@ function finish() {
     const hist = load(K.history, []);
     const entry = {
       id: game.id, date: game.date, mode: game.mode, opponent: opponentLabel(game),
-      group: game.ranked?.equal ? 'Ровня' : game.ranked ? 'Рейтинговая' : game.twin ? 'Двойник' : game.mode === 'local' ? 'Вдвоём' 
+      group: game.challenge ? 'Челлендж' : game.ranked?.equal ? 'Ровня' : game.ranked ? 'Рейтинговая' : game.twin ? 'Двойник' : game.mode === 'local' ? 'Вдвоём' 
         : game.bot ? `${BOTS[game.bot].name} ${BOTS[game.bot].elo}` : (game.level === 'elo' ? 'По Elo' : SF_LEVELS[game.level].label),
       training: game.training || null,
       outcome: outcome(game), reason: game.result.reason, pgn: pgnOf(game),
@@ -1094,6 +1160,20 @@ function finish() {
       pushSync();
       game.rankedResult = { ...ranked.log[0], placed: ranked.placed, rating: ranked.rating };
       entry.elo = ranked.log[0].after - ranked.log[0].before;
+    }
+    if (game.challenge) {
+      const ch = load(K.challenge, null);
+      const op = openingOf(game.challenge.op);
+      if (ch && op && ch.op === op.id && !ch.games.some((x) => x.id === game.id)) {
+        const j = Cg.judge(game, op.moves.split(' '), op.side);
+        ch.games.push({ id: game.id, outcome: entry.outcome, counted: j.counted, why: j.why });
+        if (Cg.isComplete(ch)) ch.finished = new Date().toISOString();
+        save(K.challenge, ch);
+        game.rankedResult = { challenge: true, text: j.counted
+          ? `Челлендж «${op.name}»: партия засчитана, ${Cg.doneCount(ch)} из ${ch.total}.${ch.finished ? ' Челлендж пройден!' : ''}`
+          : `Челлендж «${op.name}»: партия не засчитана, ${j.why}. Засчитано ${Cg.doneCount(ch)} из ${ch.total}.` };
+      }
+      entry.challenge = game.challenge.op;
     }
     game.newAch = A.countsForAchievements(entry) ? A.openingsIn(entry.moves, entry.player).filter((id) => !achStore[id]) : [];
     save(K.history, hist.slice(0, 300));
@@ -1580,7 +1660,7 @@ function showScreen(name) {
 
 // t: game | puzzle | profile | friends | more | person; load = подгрузить слот партии/задачи на доску
 function showTab(t, load = true) {
-  const tabOf = { person: 'friends', openings: 'more', opening: 'more', ranked: 'profile', home: 'game', mod: 'game', modmenu: 'game', coop: 'game', coopmenu: 'game' };
+  const tabOf = { person: 'friends', openings: 'more', opening: 'more', ranked: 'profile', home: 'game', mod: 'game', modmenu: 'game', coop: 'game', coopmenu: 'game', challenge: 'game' };
   for (const b of $('tabs').children) b.classList.toggle('on', b.dataset.tab === (tabOf[t] || t));
   const board = t === 'game' || t === 'puzzle';
   showScreen(board ? 'game' : t);
@@ -1671,6 +1751,7 @@ function renderHome() {
       <button data-go="openings"><b>Дебюты</b><span>дебюты и гамбиты, тренировка</span></button>
       <button data-go="daily"><b>Задача дня</b><span>${load(K_DAILY, {}).day === dayUTC() ? 'решена сегодня' : 'одна на всех, таблица друзей'}</span></button>
       <button data-go="mistakes"><b>Мои ошибки</b><span>позиции, где ты ошибся</span></button>
+      <button data-go="challenge"><b>Челлендж</b><span>${challengeLine()}</span></button>
       <button data-go="coop"><b>Вдвоём против бота</b><span>с другом по сети, выбираете ход вместе</span></button>
       <button data-go="mod"><b>Мод со скиллами</b><span>портал, связь, обмен, возрождение</span></button>
     </div>`;
@@ -1685,6 +1766,7 @@ $('scr-home').onclick = (e) => {
   if (v === 'mistakes') return startMistake();
   if (v === 'mod') return showModMenu();
   if (v === 'coop') return showCoopMenu();
+  if (v === 'challenge') return showChallenge();
   settings.mode = v;
   saveSettings();
   showTab('game');
@@ -1728,6 +1810,7 @@ function pullSync() {
 
 // ---------- рейтинг и дивизионы ----------
 function rankResultText(rr) {
+  if (rr.challenge) return rr.text;
   if (rr.equal) { const d = rr.after - rr.before; return `Ровня: ${rr.before} → ${rr.after} (${d >= 0 ? '+' : ''}${d}). Следующая партия на уровне ${rr.after}`; }
   if (rr.placement) {
     return rr.rating == null

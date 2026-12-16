@@ -606,3 +606,22 @@ test('синхронизация: при равном числе партий п
   const m = S.mergeAll({ equal: { rating: 900, n: 5, adj: 2 } }, { equal: { rating: 870, n: 5 } });
   assert.equal(m.equal.rating, 900);
 });
+
+test('челлендж: дебют засчитан только по своим ходам теории', async () => {
+  const Cg = await import('../src/challenge.js');
+  const scand = 'e4 d5 exd5 Qxd5 Nc3 Qa5 d4 Nf6'.split(' ');
+  assert.equal(Cg.playedOpening(['e4', 'd5', 'exd5', 'Qxd5', 'Nc3', 'Qa5', 'Nf3'], scand, 'b').ok, true);
+  const bad = Cg.playedOpening(['e4', 'd5', 'exd5', 'Nf6'], scand, 'b');
+  assert.deepEqual([bad.ok, bad.miss.played, bad.miss.expected], [false, 'Nf6', 'Qxd5']);
+  assert.equal(Cg.playedOpening(['e4', 'd5'], scand, 'b').ok, false); // не доиграл теорию
+  const long = { moves: [...scand, ...Array(14).fill('x')], result: { reason: 'Вы сдались' } };
+  assert.equal(Cg.judge(long, scand, 'b').counted, true);
+  assert.equal(Cg.judge({ moves: scand.slice(0, 6), result: { reason: 'Вы сдались' } }, scand, 'b').counted, false); // короткая
+  assert.equal(Cg.judge({ moves: scand.slice(0, 6), result: { reason: 'Мат' } }, scand, 'b').counted, true);
+  const wheel = Cg.wheelOf(OPENINGS, () => 0.3);
+  assert.equal(new Set(wheel.map((o) => o.id)).size, 12);
+  const ch = Cg.spin(wheel, () => 0.99);
+  assert.equal(ch.total, Cg.MAX_GAMES);
+  assert.equal(ch.op, wheel[11].id);
+  assert.equal(Cg.isComplete({ ...ch, games: Array(15).fill({ counted: true }) }), true);
+});
