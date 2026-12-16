@@ -1222,6 +1222,31 @@ function finish() {
     persist();
   }
   showResult();
+  autoAnalyze(game);
+}
+
+// Разбор каждой партии сразу после конца: позиции почти все посчитаны во время игры (game.pos),
+// так что обычно это доли секунды. Результат идёт в историю: точность, ошибки, блестящие ходы.
+let autoJob = null; // {g, done: Promise}
+function autoAnalyze(g) {
+  if (g.analysis || g.fen || g.mode === 'puzzle' || g.moves.length < 2 || autoJob?.g === g) return;
+  const st = $('analysis-status');
+  const show = (t) => { if (game === g && $('dlg-result').open) st.textContent = t; };
+  const done = (async () => {
+    try {
+      const positions = await enginePositions(g.moves, (i) => show(`Разбираю партию: ${i} из ${g.moves.length}`), () => true, g.pos);
+      if (g.analysis) return;
+      g.analysis = R.buildReview(g.moves, positions);
+      if (game === g) persist();
+      const hist = load(K.history, []);
+      const h = hist.find((x) => x.id === g.id);
+      if (h) { h.analysis = g.analysis; h.synced = false; save(K.history, hist); syncHistory(); pushSync(); }
+      const brill = R.brilliantsOf({ moves: g.moves, player: g.player, analysis: g.analysis }).length;
+      show(accText(g) + (brill ? ` · блестящих ходов: ${brill}!` : ''));
+      if (game === g) $('btn-analyze').textContent = 'Открыть разбор';
+    } catch (e) { show('Разбор не удался: ' + e.message); }
+  })();
+  autoJob = { g, done };
 }
 
 function showResult() {
@@ -1266,6 +1291,7 @@ async function enginePositions(moves, onStep, alive, cache = []) {
 }
 
 async function analyze(g, btn, out) {
+  if (autoJob?.g === g && !g.analysis) { btn.disabled = true; await autoJob.done; btn.disabled = false; } // уже разбирается
   if (g.analysis) return openAnalysis();
   btn.disabled = true;
   try {
