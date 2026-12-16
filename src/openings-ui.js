@@ -24,11 +24,12 @@ let ply = 0;
 let train = null; // {errors, done} во время тренировки
 let filter = 'all';
 let wait = 0; // отменяет отложенный ход соперника
+let ext = null; // дебют не из списка (челлендж): {back(), onPass()}
 
 export function initOpenings(deps) {
   D = deps;
   $('op-filter').onclick = (e) => { const v = e.target.closest('[data-v]')?.dataset.v; if (v) { filter = v; renderList(); } };
-  $('op-back').onclick = () => { stopTrain(); showList(); };
+  $('op-back').onclick = () => { stopTrain(); if (ext) ext.back(); else showList(); };
   $('op-list-back').onclick = () => D.showTab('more');
   $('op-first').onclick = () => go(0);
   $('op-prev').onclick = () => go(ply - 1);
@@ -39,6 +40,7 @@ export function initOpenings(deps) {
 }
 
 export function showList() {
+  ext = null;
   D.showTab('openings');
   renderList();
 }
@@ -62,7 +64,15 @@ function renderList() {
   }
 }
 
+// Тренировка дебюта из челленджа: o = {id, name, side, moves, about?}; onPass, когда вариант пройден без ошибок
+export function learnOpening(o, cb) {
+  openOpening({ notes: {}, about: '', ...o });
+  ext = cb;
+  startTrain();
+}
+
 function openOpening(o) {
+  ext = null;
   op = o;
   sans = o.moves.split(' ');
   train = null;
@@ -196,10 +206,18 @@ function onMove(orig, dest) {
 }
 
 function finish() {
+  const errors = train.errors;
+  if (ext) { // челлендж: прогресс списка дебютов не трогаем
+    train = null;
+    render();
+    if (!errors) ext.onPass();
+    return note(errors === 0
+      ? 'Вариант пройден без ошибок. Дебют выучен, можно играть челлендж: нажми «‹ Назад».'
+      : `Ошибок: ${errors}. Нажми «Тренировать» и пройди вариант ещё раз без ошибок, тогда откроется игра.`, errors ? 'bad' : 'ok');
+  }
   const p = progress[op.id] || {};
   progress[op.id] = { learned: p.learned || train.errors === 0, best: Math.min(p.best ?? 99, train.errors) };
   saveProgress();
-  const errors = train.errors;
   train = null; // обратно в просмотр: можно листать и начать заново
   render();
   note(errors === 0

@@ -24,7 +24,7 @@ import * as P from './puzzles.js';
 import { parseImportedPgn, fetchChesscomGames } from './importgame.js';
 import * as cloud from './cloud.js';
 import { initSocial, renderProfile, renderFriends } from './social.js';
-import { initOpenings, showList as showOpenings, setProgress } from './openings-ui.js';
+import { initOpenings, showList as showOpenings, setProgress, learnOpening } from './openings-ui.js';
 import * as A from './achievements.js';
 import { initMods, showModMenu } from './mod-ui.js';
 import { initCoop, showCoopMenu } from './coop.js';
@@ -1014,9 +1014,15 @@ async function showChallenge() {
       <p class="small-text">Теория: ${esc(op.moves)}</p>
       <div class="wl"><i style="width:${(Cg.doneCount(ch) / ch.total) * 100}%;background:var(--accent)"></i></div>
       <p class="small-text">Засчитано ${Cg.doneCount(ch)} из ${ch.total}</p>${rows}</div>
-      <button id="ch-play" class="primary" style="width:100%">Играть партию ${Cg.doneCount(ch) + 1} из ${ch.total}</button>
+      ${ch.learned ? '' : '<p class="small-text">Сначала выучи дебют: пройди тренировку без ошибок. Тренировку можно повторять сколько угодно.</p>'}
+      <button id="ch-learn" class="${ch.learned ? 'small' : 'primary'}" style="width:100%;margin-bottom:8px">${ch.learned ? 'Повторить дебют' : 'Учить дебют'}</button>
+      <button id="ch-play" class="primary" style="width:100%"${ch.learned ? '' : ' disabled'}>Играть партию ${Cg.doneCount(ch) + 1} из ${ch.total}</button>
       <button id="ch-drop" class="small" style="width:100%;margin-top:8px">Бросить челлендж</button>`;
     $('ch-play').onclick = () => startChallengeGame(op);
+    $('ch-learn').onclick = () => learnOpening(op, {
+      back: showChallenge,
+      onPass: () => { const c = load(K.challenge, null); if (c && c.op === ch.op) { c.learned = true; save(K.challenge, c); } },
+    });
     $('ch-drop').onclick = () => { if (confirm('Бросить челлендж? Прогресс по нему пропадёт.')) { save(K.challenge, null); showChallenge(); } };
   }
   $('ch-back').onclick = () => showTab('home');
@@ -1030,7 +1036,7 @@ function spinWheel() {
   const done = () => {
     save(K.challenge, ch);
     const op = ch.opening;
-    alert(`Выпало: ${op.name} (${op.side === 'w' ? 'белыми' : 'чёрными'}). Сыграй им ${ch.total} партий.`);
+    alert(`Выпало: ${op.name} (${op.side === 'w' ? 'белыми' : 'чёрными'}). Сначала выучи его, потом сыграй им ${ch.total} партий.`);
     showChallenge();
   };
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) done(); else setTimeout(done, 3700);
@@ -1045,7 +1051,7 @@ function startChallengeGame(op) {
   game = {
     id: Date.now(), date: new Date().toISOString(), mode: 'stockfish', ranked: null, character: null, twin: null,
     botCfg: Rk.botFor(elo), elo: null, bot: null, training: null, botOpenings: [], local: null, clock: null,
-    challenge: { op: op.id, elo, moves: op.moves }, player: op.side, moves: [], comment: { text: `Челлендж: ${op.name}. Играй по теории: ${op.moves.split(' ').slice(0, 6).join(' ')}…`, tip: true }, result: null,
+    challenge: { op: op.id, elo, moves: op.moves }, player: op.side, moves: [], comment: null, result: null,
   };
   token++; busy = false; viewPly = null; barCp = 0;
   hideError(); persist(); render(); updateEval(); maybeAiTurn();
