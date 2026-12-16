@@ -625,3 +625,21 @@ test('челлендж: дебют засчитан только по своим
   assert.equal(ch.op, wheel[11].id);
   assert.equal(Cg.isComplete({ ...ch, games: Array(15).fill({ counted: true }) }), true);
 });
+
+test('челлендж: база дебютов Lichess, колесо из разных семейств', async () => {
+  const Cg = await import('../src/challenge.js');
+  const { readFileSync } = await import('node:fs');
+  const db = Cg.fromDb(JSON.parse(readFileSync(new URL('../public/openings-db.json', import.meta.url), 'utf8')));
+  assert.ok(db.length > 3000);
+  for (const o of db) { // каждая линия легальна, и в ней есть NEED_OWN своих ходов
+    const sans = o.moves.split(' ');
+    L.replay(sans);
+    assert.ok(sans.filter((_, i) => (i % 2 === 0) === (o.side === 'w')).length >= Cg.NEED_OWN, o.name);
+  }
+  const w = Cg.wheelOf(db, (() => { let x = 0.1; return () => (x = (x * 9301 + 0.49297) % 1); })());
+  assert.equal(w.length, 12);
+  assert.equal(new Set(w.map((o) => o.family)).size, 12);
+  const ch = Cg.spin(w, () => 0.5);
+  assert.equal(ch.opening.moves, w[6].moves);
+  assert.equal(Cg.playedOpening(ch.opening.moves.split(' '), ch.opening.moves.split(' '), ch.opening.side).ok, true);
+});

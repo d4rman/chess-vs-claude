@@ -5,17 +5,25 @@ export const MAX_GAMES = 15;
 export const NEED_OWN = 3; // сколько своих ходов по теории нужно сыграть, чтобы дебют засчитался
 export const MIN_PLIES = 20; // короче только мат: иначе можно сдаваться после дебюта
 
-// 12 разных дебютов на колесо
+// База public/openings-db.json: строки [eco, name, side, moves] -> дебюты {id, eco, name, family, side, moves}
+export const fromDb = (rows) => rows.map(([eco, name, side, moves]) => ({ id: `${eco} ${name}`, eco, name, family: name.split(':')[0], side, moves }));
+
+// 12 секторов: сначала 12 разных семейств, потом случайный вариант в каждом.
+// Иначе сотни вариантов сицилианской забили бы всё колесо.
 export function wheelOf(openings, rnd = Math.random, n = 12) {
-  const pool = openings.slice();
-  for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
-  return pool.slice(0, n);
+  const fams = new Map();
+  for (const o of openings) (fams.get(o.family || o.name) || fams.set(o.family || o.name, []).get(o.family || o.name)).push(o);
+  const keys = [...fams.keys()];
+  for (let i = keys.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [keys[i], keys[j]] = [keys[j], keys[i]]; }
+  return keys.slice(0, n).map((k) => { const v = fams.get(k); return v[Math.floor(rnd() * v.length)]; });
 }
 
-// Новый челлендж после вращения: сектор и число партий
+// Новый челлендж после вращения: сектор, сам дебют и число партий
 export function spin(wheel, rnd = Math.random) {
   const idx = Math.floor(rnd() * wheel.length);
-  return { op: wheel[idx].id, idx, total: MIN_GAMES + Math.floor(rnd() * (MAX_GAMES - MIN_GAMES + 1)), games: [], started: new Date().toISOString() };
+  const o = wheel[idx];
+  return { op: o.id, opening: { id: o.id, eco: o.eco, name: o.name, side: o.side, moves: o.moves, about: o.about },
+    idx, total: MIN_GAMES + Math.floor(rnd() * (MAX_GAMES - MIN_GAMES + 1)), games: [], started: new Date().toISOString() };
 }
 
 // Сыграл ли игрок дебют: первые min(NEED_OWN, своих ходов в линии) своих ходов совпали с теорией.
@@ -56,7 +64,8 @@ export function wheelSvg(wheel, size = 300) {
   const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   const parts = wheel.map((o, i) => {
     const mid = ((i + 0.5) / n) * 360 - 90;
-    const name = o.name.length > 18 ? o.name.slice(0, 17) + '…' : o.name;
+    const f = o.family || o.name;
+    const name = f.length > 18 ? f.slice(0, 17) + '…' : f;
     return `<path d="M${r},${r} L${pt(a(i), r)} A${r},${r} 0 0 1 ${pt(a(i + 1), r)} Z" fill="${COLORS[i % COLORS.length]}" stroke="#262421" stroke-width="2"/>
       <text transform="rotate(${mid.toFixed(1)} ${r} ${r}) translate(${(r + 18).toFixed(1)} ${r})" dy="0.35em" font-size="${size / 28}" font-weight="700" fill="#262421">${o.side === 'w' ? '♙' : '♟'} ${esc(name)}</text>`;
   }).join('');

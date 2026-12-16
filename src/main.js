@@ -662,8 +662,8 @@ function twinBook() {
 async function engineMove(chess) {
   const mine = game.twin && Twin.bookMove(twinBook().book, chess.fen());
   if (mine) { await sleep(400); return { san: mine }; }
-  const book = game.botOpenings?.length
-    && Coach.botBookMove(game.moves, game.botOpenings.map((id) => openingOf(id)?.moves.split(' ') || []));
+  const lines = [...(game.botOpenings || []).map((id) => openingOf(id)?.moves.split(' ') || []), ...(game.challenge?.moves ? [game.challenge.moves.split(' ')] : [])];
+  const book = lines.length && Coach.botBookMove(game.moves, lines);
   if (book) { await sleep(400); return { san: book }; }
   const bot = game.botCfg || (game.bot ? BOTS[game.bot] : null);
   if (bot && Math.random() < bot.random) { await sleep(bot.movetime + 200); return { san: randomMove(chess) }; }
@@ -983,20 +983,26 @@ async function coachTip() {
 
 // ---------- челлендж: колесо дебютов и N партий подряд одним дебютом ----------
 let wheel = null;
+let openingsDb = null; // база Lichess, грузится при первом открытии челленджа
+const chOpening = (ch) => ch && (ch.opening || openingOf(ch.op)); // ранние челленджи хранили только id своего дебюта
 function challengeLine() {
   const ch = load(K.challenge, null);
-  if (!ch || ch.finished) return 'колесо дебютов, 5–15 партий одним дебютом';
-  return `${openingOf(ch.op)?.name || ''} · ${Cg.doneCount(ch)} из ${ch.total}`;
+  if (!ch || ch.finished) return `колесо из ${openingsDb ? openingsDb.length : 'тысяч'} дебютов, 5–15 партий`;
+  return `${chOpening(ch)?.name || ''} · ${Cg.doneCount(ch)} из ${ch.total}`;
 }
-function showChallenge() {
+async function showChallenge() {
   showTab('challenge');
   const el = $('scr-challenge');
   const ch = load(K.challenge, null);
-  const op = ch && openingOf(ch.op);
+  const op = chOpening(ch);
+  if ((!op || ch.finished) && !openingsDb) {
+    el.innerHTML = '<p class="muted">Загружаю базу дебютов…</p>';
+    try { openingsDb = Cg.fromDb(await (await fetch('./openings-db.json')).json()); } catch { el.innerHTML = '<p class="warn">Не удалось загрузить базу дебютов. Проверь интернет.</p>'; return; }
+  }
   const head = '<button class="link" id="ch-back">‹ Главная</button><h1>Челлендж</h1>';
   if (!op || ch.finished) {
-    wheel = Cg.wheelOf(OPENINGS);
-    el.innerHTML = head + `<p class="muted small-text">Крути колесо. Выпавший дебют нужно сыграть от ${Cg.MIN_GAMES} до ${Cg.MAX_GAMES} партий подряд, цвет задаёт дебют. Партия засчитывается, если ты сыграл свои первые ${Cg.NEED_OWN} хода по теории и партия не короче ${Cg.MIN_PLIES / 2} ходов (кроме мата).</p>
+    wheel = Cg.wheelOf(openingsDb);
+    el.innerHTML = head + `<p class="muted small-text">База Lichess: ${openingsDb.length} дебютов. Крути колесо. Выпавший дебют нужно сыграть от ${Cg.MIN_GAMES} до ${Cg.MAX_GAMES} партий подряд, цвет задаёт дебют. Партия засчитывается, если ты сыграл свои первые ${Cg.NEED_OWN} хода по теории и партия не короче ${Cg.MIN_PLIES / 2} ходов (кроме мата).</p>
       ${ch?.finished ? `<p class="small-text">Прошлый челлендж «${esc(op?.name || '')}» пройден: ${Cg.doneCount(ch)} из ${ch.total}.</p>` : ''}
       <div class="wheel"><div class="wheel-arrow"></div><div id="ch-wheel">${Cg.wheelSvg(wheel)}</div></div>
       <button id="ch-spin" class="primary" style="width:100%">Крутить</button>`;
@@ -1004,7 +1010,7 @@ function showChallenge() {
   } else {
     const rows = ch.games.map((g, i) => `<div class="small-text">${i + 1}. <b class="res-${g.outcome}">${{ win: 'Победа', loss: 'Поражение', draw: 'Ничья' }[g.outcome]}</b> · ${g.counted ? 'засчитана' : `<span class="muted">не засчитана: ${esc(g.why)}</span>`}</div>`).join('');
     el.innerHTML = head + `<div class="card"><b>${esc(op.name)}</b> · ${op.side === 'w' ? 'белыми' : 'чёрными'}
-      <p class="muted small-text">${esc(op.about)}</p>
+      <p class="muted small-text">${op.about ? esc(op.about) : `ECO ${esc(op.eco || '')}`}</p>
       <p class="small-text">Теория: ${esc(op.moves)}</p>
       <div class="wl"><i style="width:${(Cg.doneCount(ch) / ch.total) * 100}%;background:var(--accent)"></i></div>
       <p class="small-text">Засчитано ${Cg.doneCount(ch)} из ${ch.total}</p>${rows}</div>
@@ -1023,7 +1029,7 @@ function spinWheel() {
   svg.style.transform = `rotate(${Cg.landAngle(ch.idx, wheel.length)}deg)`;
   const done = () => {
     save(K.challenge, ch);
-    const op = openingOf(ch.op);
+    const op = ch.opening;
     alert(`Выпало: ${op.name} (${op.side === 'w' ? 'белыми' : 'чёрными'}). Сыграй им ${ch.total} партий.`);
     showChallenge();
   };
@@ -1038,8 +1044,8 @@ function startChallengeGame(op) {
   showTab('game', false);
   game = {
     id: Date.now(), date: new Date().toISOString(), mode: 'stockfish', ranked: null, character: null, twin: null,
-    botCfg: Rk.botFor(elo), elo: null, bot: null, training: null, botOpenings: [op.id], local: null, clock: null,
-    challenge: { op: op.id, elo }, player: op.side, moves: [], comment: { text: `Челлендж: ${op.name}. Играй по теории: ${op.moves.split(' ').slice(0, 6).join(' ')}…`, tip: true }, result: null,
+    botCfg: Rk.botFor(elo), elo: null, bot: null, training: null, botOpenings: [], local: null, clock: null,
+    challenge: { op: op.id, elo, moves: op.moves }, player: op.side, moves: [], comment: { text: `Челлендж: ${op.name}. Играй по теории: ${op.moves.split(' ').slice(0, 6).join(' ')}…`, tip: true }, result: null,
   };
   token++; busy = false; viewPly = null; barCp = 0;
   hideError(); persist(); render(); updateEval(); maybeAiTurn();
@@ -1163,8 +1169,8 @@ function finish() {
     }
     if (game.challenge) {
       const ch = load(K.challenge, null);
-      const op = openingOf(game.challenge.op);
-      if (ch && op && ch.op === op.id && !ch.games.some((x) => x.id === game.id)) {
+      const op = chOpening(ch);
+      if (ch && op && ch.op === game.challenge.op && !ch.games.some((x) => x.id === game.id)) {
         const j = Cg.judge(game, op.moves.split(' '), op.side);
         ch.games.push({ id: game.id, outcome: entry.outcome, counted: j.counted, why: j.why });
         if (Cg.isComplete(ch)) ch.finished = new Date().toISOString();
