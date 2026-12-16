@@ -40,7 +40,7 @@ localStorage.removeItem('chess.totals');
 const settings = {
   evalBar: true, sound: true,
   chesscomUser: '', mode: 'stockfish', sfLevel: 'medium', elo: 1800, color: 'w',
-  bot: DEFAULT_BOT, kind: 'play', train: 'italian', botOpenings: [], time: 'none', localW: '', localB: '', character: 'normal', premoves: true,
+  bot: DEFAULT_BOT, kind: 'play', train: 'italian', botOpenings: [], time: 'none', localW: '', localB: '', character: 'normal', premoves: true, liveAnalysis: true,
   theme: { preset: 'green', light: '#ebecd0', dark: '#739552' },
   pieces: 'cburnett',
   ...load(K.settings, {}),
@@ -627,8 +627,8 @@ function applyMove(san) {
 async function maybeAiTurn() {
   const chess = current();
   if (!game || game.result || busy) return;
-  if (game.mode === 'local') { if (game.comment?.tip) { game.comment = null; render(); } coachTip(); return; }
-  if (chess.turn() === game.player) { coachTip(); return; }
+  if (game.mode === 'local') { if (game.comment?.tip) { game.comment = null; render(); } coachTip(); liveAnalyze(); return; }
+  if (chess.turn() === game.player) { coachTip(); liveAnalyze(); return; }
   const my = token;
   busy = true;
   hideError();
@@ -649,6 +649,31 @@ async function maybeAiTurn() {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Разбор во время партии: пока игрок думает, движок свободен. Считаем позиции партии заранее (так же, как
+// разбор после партии) и кладём в game.pos[i] с fen для проверки. Оценки нигде не показываются.
+let liveRun = false;
+async function liveAnalyze() {
+  if (liveRun || !settings.liveAnalysis) return;
+  liveRun = true;
+  try {
+    for (;;) {
+      const g = game;
+      if (!g || g.result || g.fen || g.mode === 'puzzle' || review || busy || (g.mode !== 'local' && turnOf(g) !== g.player)) break;
+      const c = new Chess();
+      const fens = [c.fen(), ...g.moves.map((m) => (c.move(m), c.fen()))];
+      g.pos ??= [];
+      let i = fens.length - 1; // сначала текущая позиция, потом пропущенные
+      while (i >= 0 && g.pos[i]?.fen === fens[i]) i--;
+      if (i < 0) break;
+      const r = await engine.search(fens[i], { skill: 20, movetime: ANALYSIS_MOVETIME, multipv: 2 });
+      if (game !== g) break;
+      g.pos[i] = { fen: fens[i], score: r.pvs[0]?.score || r.score, uci: r.uci, second: r.pvs[1]?.score || null };
+      persist();
+    }
+  } catch { /* разбор после партии досчитает сам */ }
+  liveRun = false;
+}
 
 // Книга двойника пересобирается, только когда меняется история
 let twinCache = null;
@@ -1226,12 +1251,13 @@ const accText = (g) => { const a = R.gameAccuracy(g.analysis.evals); return 'Т�
 
 // g: текущая партия или партия из истории; out: куда писать прогресс
 // Оценки движка для каждой позиции партии; null, если alive() сказал прекратить
-async function enginePositions(moves, onStep, alive) {
+async function enginePositions(moves, onStep, alive, cache = []) {
   const c = new Chess();
   const positions = [];
   for (let i = 0; i <= moves.length; i++) {
     if (i > 0) c.move(moves[i - 1]);
     onStep(i);
+    if (cache[i]?.fen === c.fen()) { positions.push(cache[i]); continue; } // посчитано во время партии
     const r = await engine.search(c.fen(), { skill: 20, movetime: ANALYSIS_MOVETIME, multipv: 2 });
     positions.push({ score: r.pvs[0]?.score || r.score, uci: r.uci, second: r.pvs[1]?.score || null });
     if (!alive()) return null;
@@ -1243,7 +1269,7 @@ async function analyze(g, btn, out) {
   if (g.analysis) return openAnalysis();
   btn.disabled = true;
   try {
-    const positions = await enginePositions(g.moves, (i) => { out.textContent = 'Stockfish разбирает партию: ' + i + ' из ' + g.moves.length; }, () => shown() === g || game === g);
+    const positions = await enginePositions(g.moves, (i) => { out.textContent = 'Stockfish разбирает партию: ' + i + ' из ' + g.moves.length; }, () => shown() === g || game === g, g.pos);
     if (!positions) return;
     g.analysis = R.buildReview(g.moves, positions);
     if (g === game) persist();
@@ -1372,6 +1398,7 @@ function renderSettings() {
   $('set-evalbar').checked = settings.evalBar;
   $('set-sound').checked = settings.sound;
   $('set-premoves').checked = settings.premoves;
+  $('set-live').checked = settings.liveAnalysis !== false;
   fillSelect($('set-theme'), BOARD_THEMES, settings.theme.preset);
   fillSelect($('set-pieces'), PIECE_SETS, settings.pieces);
   $('set-custom').hidden = settings.theme.preset !== 'custom';
@@ -1383,6 +1410,7 @@ $('btn-settings').onclick = () => { renderSettings(); $('dlg-settings').showModa
 $('set-sound').onchange = (e) => { settings.sound = e.target.checked; saveSettings(); };
 $('set-evalbar').onchange = (e) => { settings.evalBar = e.target.checked; saveSettings(); render(); updateEval(); };
 $('btn-settings-close').onclick = () => $('dlg-settings').close();
+$('set-live').onchange = (e) => { settings.liveAnalysis = e.target.checked; saveSettings(); if (settings.liveAnalysis) liveAnalyze(); };
 $('set-premoves').onchange = (e) => {
   settings.premoves = e.target.checked;
   saveSettings();
