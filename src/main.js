@@ -1210,6 +1210,12 @@ function showResult() {
     ...(game.newAch || []).map((id) => A.ACHIEVEMENTS.find((a) => a.id === id)?.name)].filter(Boolean);
   $('result-ach').hidden = !names.length;
   $('result-ach').textContent = (names.length > 1 ? 'Новые достижения: ' : 'Новое достижение: ') + names.join(', ');
+  // челлендж: следующая партия одной кнопкой
+  const ch = game.challenge && load(K.challenge, null);
+  const inCh = !!ch && ch.op === game.challenge.op;
+  $('btn-result-challenge').hidden = !inCh;
+  $('btn-result-new').classList.toggle('primary', !inCh);
+  if (inCh) $('btn-result-challenge').textContent = ch.finished ? 'К челленджу' : `Продолжить челлендж: партия ${Cg.doneCount(ch) + 1} из ${ch.total}`;
   const rr = game.rankedResult;
   $('result-rank').hidden = !rr;
   if (rr) $('result-rank').textContent = rankResultText(rr);
@@ -1507,6 +1513,12 @@ $('btn-review-pgn').onclick = (e) => {
 };
 $('btn-result-new').onclick = () => { $('dlg-result').close(); openNewGame(); };
 $('btn-result-close').onclick = () => $('dlg-result').close();
+$('btn-result-challenge').onclick = () => {
+  $('dlg-result').close();
+  const ch = load(K.challenge, null);
+  if (!ch || ch.finished || !ch.learned) return showChallenge();
+  startChallengeGame(chOpening(ch));
+};
 $('status').onclick = () => { if (!review && viewPly == null && game?.result && game.mode !== 'puzzle') showResult(); };
 
 // ---------- история и статистика ----------
